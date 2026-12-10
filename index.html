@@ -1,18 +1,107 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Chess</title>
-  <link rel="stylesheet" href="style.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FitMe – the right size, first time</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="game">
-    <h1>Chess</h1>
-    <p id="status" class="status">White to move</p>
-    <div id="board" class="board"></div>
-    <button id="reset" class="reset">New game</button>
-  </main>
-  <script src="script.js"></script>
+<header class="top">
+  <div class="brand">Fit<span>Me</span></div>
+  <nav id="nav">
+    <button data-tab="profile" class="on">My profile</button>
+    <button data-tab="trends">Trends</button>
+    <button data-tab="shop">Shop &amp; try on</button>
+  </nav>
+</header>
+
+<main>
+<!-- PROFILE -->
+<section id="profile" class="tab">
+  <div class="intro">
+    <h1>Know it fits before you buy it.</h1>
+    <p>Tell us your body once. We'll suggest your size, show what's in fashion and let you see each piece on you. Photos never leave your device.</p>
+  </div>
+  <div class="cols">
+    <div class="card">
+      <h2>1. How should we picture you?</h2>
+      <div class="seg">
+        <button id="m-photo" class="on">Upload a photo</button>
+        <button id="m-dims">Measurements only</button>
+      </div>
+      <div id="photoBox">
+        <label class="drop" id="drop">
+          <img id="preview" alt="Your photo">
+          <span id="dropText"></span>
+          <input type="file" id="photo" accept="image/*" hidden>
+        </label>
+        <button id="rmPhoto" class="link" hidden>Remove photo</button>
+        <p class="hint">Tip: stand straight, full body, plain background, fitted clothes.</p>
+      </div>
+      <p class="hint" id="dimsNote" hidden>Not comfortable sharing a photo? No problem. We'll build a body model from your measurements instead.</p>
+    </div>
+    <div class="card">
+      <h2>2. Your measurements</h2>
+      <div class="grid">
+        <label>Height (cm)<input type="number" id="height" min="120" max="230" placeholder="170"></label>
+        <label>Bust / chest (cm)<input type="number" id="bust" min="60" max="160" placeholder="90"></label>
+        <label>Waist (cm)<input type="number" id="waist" min="50" max="160" placeholder="74"></label>
+        <label>Hips (cm)<input type="number" id="hips" min="60" max="170" placeholder="98"></label>
+        <label>Preferred fit
+          <select id="fit"><option value="slim">Slim</option><option value="regular" selected>Regular</option><option value="loose">Loose</option></select>
+        </label>
+        <label>Style
+          <select id="style"><option value="casual">Casual</option><option value="smart">Smart</option><option value="street">Streetwear</option><option value="minimal">Minimal</option></select>
+        </label>
+      </div>
+      <button id="save" class="primary">Save and see my picks</button>
+      <p class="ok" id="saved" hidden>Saved ✓</p>
+      <div id="summary"></div>
+    </div>
+  </div>
+</section>
+
+<!-- TRENDS -->
+<section id="trends" class="tab" hidden>
+  <h1>What's in fashion right now</h1>
+  <div id="trendList" class="trend-grid"></div>
+</section>
+
+<!-- SHOP -->
+<section id="shop" class="tab" hidden>
+  <div id="shopEmpty" class="card" hidden>Add your measurements in <b>My profile</b> first so we can recommend sizes.</div>
+  <div class="shop">
+    <div>
+      <div class="filters" id="filters"></div>
+      <div id="catalog" class="catalog"></div>
+      <div class="card custom">
+        <h3>Found something on another shop?</h3>
+        <p class="hint">Save the product image (or a screenshot), upload it, and see it on you.</p>
+        <div class="row">
+          <select id="customType">
+            <option value="top">Top</option><option value="jacket">Jacket</option><option value="dress">Dress</option>
+            <option value="bottom">Trousers</option><option value="skirt">Skirt</option>
+          </select>
+          <label class="btn">Upload product image<input type="file" id="customImg" accept="image/*" hidden></label>
+        </div>
+      </div>
+    </div>
+    <aside class="tryon card">
+      <h2 id="itemName">Pick an item</h2>
+      <div id="itemMeta" class="hint"></div>
+      <div class="stage"><canvas id="cv" width="400" height="640"></canvas></div>
+      <div class="ctrl">
+        <label>Size <select id="sizeSel"></select></label>
+        <label>Garment width <input type="range" id="scale" min="20" max="130" value="60"></label>
+      </div>
+      <div id="fitReport" class="report"></div>
+      <p class="hint">Drag on the picture to move the garment. Choose a size to see how snug or roomy it looks.</p>
+    </aside>
+  </div>
+</section>
+</main>
+<script src="sizing.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
