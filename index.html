@@ -3,105 +3,150 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FitMe – the right size, first time</title>
+<title>FitMe – Find your size. See it on you. Shop it.</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
   <div class="brand">Fit<span>Me</span></div>
   <nav id="nav">
-    <button data-tab="profile" class="on">My profile</button>
-    <button data-tab="trends">Trends</button>
-    <button data-tab="shop">Shop &amp; try on</button>
+    <button data-tab="trends" class="on">Trends</button>
+    <button data-tab="shop">Shop &amp; Try on</button>
+    <button data-tab="measure">Measure</button>
+    <button data-tab="saved">Saved <i id="favCount">0</i></button>
+    <button data-tab="profile">Profile</button>
   </nav>
 </header>
 
 <main>
-<!-- PROFILE -->
-<section id="profile" class="tab">
-  <div class="intro">
-    <h1>Know it fits before you buy it.</h1>
-    <p>Tell us your body once. We'll suggest your size, show what's in fashion and let you see each piece on you. Photos never leave your device.</p>
-  </div>
-  <div class="cols">
-    <div class="card">
-      <h2>1. How should we picture you?</h2>
-      <div class="seg">
-        <button id="m-photo" class="on">Upload a photo</button>
-        <button id="m-dims">Measurements only</button>
-      </div>
-      <div id="photoBox">
-        <label class="drop" id="drop">
-          <img id="preview" alt="Your photo">
-          <span id="dropText"></span>
-          <input type="file" id="photo" accept="image/*" hidden>
-        </label>
-        <button id="rmPhoto" class="link" hidden>Remove photo</button>
-        <p class="hint">Tip: stand straight, full body, plain background, fitted clothes.</p>
-      </div>
-      <p class="hint" id="dimsNote" hidden>Not comfortable sharing a photo? No problem. We'll build a body model from your measurements instead.</p>
-    </div>
-    <div class="card">
-      <h2>2. Your measurements</h2>
-      <div class="grid">
-        <label>Height (cm)<input type="number" id="height" min="120" max="230" placeholder="170"></label>
-        <label>Bust / chest (cm)<input type="number" id="bust" min="60" max="160" placeholder="90"></label>
-        <label>Waist (cm)<input type="number" id="waist" min="50" max="160" placeholder="74"></label>
-        <label>Hips (cm)<input type="number" id="hips" min="60" max="170" placeholder="98"></label>
-        <label>Preferred fit
-          <select id="fit"><option value="slim">Slim</option><option value="regular" selected>Regular</option><option value="loose">Loose</option></select>
-        </label>
-        <label>Style
-          <select id="style"><option value="casual">Casual</option><option value="smart">Smart</option><option value="street">Streetwear</option><option value="minimal">Minimal</option></select>
-        </label>
-      </div>
-      <button id="save" class="primary">Save and see my picks</button>
-      <p class="ok" id="saved" hidden>Saved ✓</p>
-      <div id="summary"></div>
-    </div>
-  </div>
-</section>
-
 <!-- TRENDS -->
-<section id="trends" class="tab" hidden>
-  <h1>What's in fashion right now</h1>
+<section id="trends" class="tab">
+  <div class="hero">
+    <div>
+      <span class="tag">Updated for this season</span>
+      <h1>Know it fits before you buy it.</h1>
+      <p>Real pieces from Zara, COS, Levi's, Nike and more. We recommend your size, show it on you, and send you straight to the retailer.</p>
+      <div class="row"><button class="primary w-auto" data-go="measure">Get my size</button><button class="ghost" data-go="shop">Browse &amp; try on</button></div>
+    </div>
+    <div class="hero-stats">
+      <div><b id="statItems">0</b><small>real products</small></div>
+      <div><b id="statBrands">0</b><small>retailers</small></div>
+      <div><b>6</b><small>sizes mapped to US / UK / EU</small></div>
+    </div>
+  </div>
+  <h2 class="sec">What's in fashion right now</h2>
   <div id="trendList" class="trend-grid"></div>
+  <h2 class="sec">Trending picks for you</h2>
+  <div id="trendPicks" class="catalog"></div>
 </section>
 
 <!-- SHOP -->
 <section id="shop" class="tab" hidden>
-  <div id="shopEmpty" class="card" hidden>Add your measurements in <b>My profile</b> first so we can recommend sizes.</div>
   <div class="shop">
     <div>
-      <div class="filters" id="filters"></div>
-      <div id="catalog" class="catalog"></div>
-      <div class="card custom">
-        <h3>Found something on another shop?</h3>
-        <p class="hint">Save the product image (or a screenshot), upload it, and see it on you.</p>
-        <div class="row">
-          <select id="customType">
-            <option value="top">Top</option><option value="jacket">Jacket</option><option value="dress">Dress</option>
-            <option value="bottom">Trousers</option><option value="skirt">Skirt</option>
-          </select>
-          <label class="btn">Upload product image<input type="file" id="customImg" accept="image/*" hidden></label>
-        </div>
+      <div class="bar">
+        <select id="fType"><option value="all">All types</option><option value="top">Tops</option><option value="jacket">Jackets</option><option value="dress">Dresses</option><option value="bottom">Trousers &amp; jeans</option><option value="skirt">Skirts</option><option value="shoes">Shoes</option></select>
+        <select id="fTrend"></select>
+        <select id="fRetailer"></select>
+        <select id="fSort"><option value="match">Best match</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select>
+        <label class="chk"><input type="checkbox" id="fMine" checked> For my profile</label>
       </div>
+      <div id="resultInfo" class="hint"></div>
+      <div id="catalog" class="catalog"></div>
     </div>
     <aside class="tryon card">
-      <h2 id="itemName">Pick an item</h2>
+      <h2 id="itemName">Pick an item to try on</h2>
       <div id="itemMeta" class="hint"></div>
       <div class="stage"><canvas id="cv" width="400" height="640"></canvas></div>
+      <div id="poseNote" class="hint"></div>
       <div class="ctrl">
         <label>Size <select id="sizeSel"></select></label>
-        <label>Garment width <input type="range" id="scale" min="20" max="130" value="60"></label>
+        <label>Garment scale <input type="range" id="scale" min="70" max="130" value="100"></label>
       </div>
       <div id="fitReport" class="report"></div>
-      <p class="hint">Drag on the picture to move the garment. Choose a size to see how snug or roomy it looks.</p>
+      <div class="row" id="tryActions"></div>
+      <p class="hint">Drag the picture to nudge the garment. Upload your photo in Profile for a true try-on.</p>
     </aside>
   </div>
 </section>
+
+<!-- MEASURE -->
+<section id="measure" class="tab" hidden>
+  <h1>Your measurements</h1>
+  <p class="lead">Takes two minutes. We turn these into a size for every retailer and shape-based style advice.</p>
+  <div class="cols">
+    <div class="card">
+      <h2>Enter your numbers</h2>
+      <div class="seg" id="unitSeg"><button data-unit="cm">Centimetres</button><button data-unit="in">Inches</button></div>
+      <div class="grid">
+        <label>Height (<span class="ul">cm</span>)<input type="number" step="0.1" data-k="height" data-u="len"></label>
+        <label>Weight (<span class="wl">kg</span>) <small>optional</small><input type="number" step="0.1" data-k="weight" data-u="wt"></label>
+        <label>Bust / chest (<span class="ul">cm</span>)<input type="number" step="0.1" data-k="bust" data-u="len"></label>
+        <label>Waist (<span class="ul">cm</span>)<input type="number" step="0.1" data-k="waist" data-u="len"></label>
+        <label>Hips (<span class="ul">cm</span>)<input type="number" step="0.1" data-k="hips" data-u="len"></label>
+        <label>Preferred fit<select data-k="fit"><option value="slim">Slim</option><option value="regular">Regular</option><option value="loose">Loose</option></select></label>
+      </div>
+      <h3>How to measure</h3>
+      <ol class="steps">
+        <li><b>Bust / chest:</b> around the fullest part, tape level under the arms.</li>
+        <li><b>Waist:</b> around the narrowest part of your torso, usually above the navel.</li>
+        <li><b>Hips:</b> around the widest part of your hips and seat, feet together.</li>
+        <li>Keep the tape snug but not tight, and wear thin clothing.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2>Your size</h2>
+      <div id="sizeResult" class="hint">Enter bust, waist and hips to see your size.</div>
+      <div id="chartWrap"></div>
+    </div>
+  </div>
+</section>
+
+<!-- SAVED -->
+<section id="saved" class="tab" hidden>
+  <h1>Saved pieces</h1>
+  <div id="savedInfo" class="lead"></div>
+  <div id="savedList" class="catalog"></div>
+  <div class="row"><button class="ghost" id="copyList">Copy my wishlist</button></div>
+</section>
+
+<!-- PROFILE -->
+<section id="profile" class="tab" hidden>
+  <h1>Profile &amp; preferences</h1>
+  <p class="lead">Everything stays on your device.</p>
+  <div class="cols">
+    <div class="card">
+      <h2>Your photo</h2>
+      <label class="drop" id="drop">
+        <img id="preview" alt="Your photo">
+        <span id="dropText"></span>
+        <input type="file" id="photo" accept="image/*" hidden>
+      </label>
+      <button id="rmPhoto" class="link" hidden>Remove photo</button>
+      <p class="hint">Stand straight, full body, plain background, fitted clothes. We detect your shoulders, hips and ankles to place garments on you. No photo? We build a body model from your measurements.</p>
+    </div>
+    <div class="card">
+      <h2>Preferences</h2>
+      <div class="grid">
+        <label>Shop for<select data-k="gender"><option value="women">Women</option><option value="men">Men</option><option value="unisex">Unisex / non-binary</option></select></label>
+        <label>Size region<select data-k="region"><option>US</option><option>UK</option><option>EU</option></select></label>
+        <label>Style<select data-k="style"><option value="casual">Casual</option><option value="smart">Smart</option><option value="street">Streetwear</option><option value="minimal">Minimal</option></select></label>
+        <label>Max budget ($)<input type="number" min="0" step="10" data-k="budget" placeholder="No limit"></label>
+      </div>
+      <h3>Favourite retailers</h3>
+      <div id="retailerChecks" class="chips"></div>
+      <div class="plus">
+        <b>FitMe Plus</b> <span class="tag">Soon</span>
+        <p class="hint">Price-drop alerts, unlimited wishlists and size-by-brand tuning.</p>
+      </div>
+    </div>
+  </div>
+</section>
 </main>
+<footer>FitMe may earn a commission when you buy through links to retailers. Prices and availability are set by each retailer; sizes are estimates, so check the retailer's own size guide.</footer>
 <script src="sizing.js"></script>
+<script src="catalog.js"></script>
+<script src="pose.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

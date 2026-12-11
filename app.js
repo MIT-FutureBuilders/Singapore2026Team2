@@ -1,334 +1,346 @@
 const $ = (id) => document.getElementById(id);
 const F = FitMe;
-const FIELDS = ["height", "bust", "waist", "hips", "fit", "style"];
-let profile = {};
-try { profile = JSON.parse(localStorage.getItem("fitme") || "{}"); } catch (e) { profile = {}; }
-const persist = () => { try { localStorage.setItem("fitme", JSON.stringify(profile)); } catch (e) { alert("Photo too large to store; try a smaller one."); } };
+const CAT = FitMeCatalog.CATALOG;
+const TYPE_NAMES = { top: "Top", jacket: "Jacket", dress: "Dress", bottom: "Trousers", skirt: "Skirt", shoes: "Shoes" };
 
-/* ---------- garment shapes (100x100 box) ---------- */
+/* ---------- state ---------- */
+const DEFAULTS = { gender: "women", units: "cm", region: "US", fit: "regular", style: "casual", budget: 0, retailers: [] };
+let profile = Object.assign({}, DEFAULTS);
+try { Object.assign(profile, JSON.parse(localStorage.getItem("fitme2") || localStorage.getItem("fitme") || "{}")); } catch (e) {}
+let favs = [];
+try { favs = JSON.parse(localStorage.getItem("fitme_favs") || "[]"); } catch (e) {}
+let photoData = null;
+try { photoData = localStorage.getItem("fitme_photo"); } catch (e) {}
+const persist = () => { try { localStorage.setItem("fitme2", JSON.stringify(profile)); localStorage.setItem("fitme_favs", JSON.stringify(favs)); } catch (e) {} };
+
+/* ---------- shapes for the try-on silhouettes (100x100 box) ---------- */
 const SHAPES = {
-  top:    { d: "M30 10 L42 6 Q50 14 58 6 L70 10 L92 26 L82 40 L72 33 L72 92 L28 92 L28 33 L18 40 L8 26 Z", torso: 44, topY: 6, key: "bust", ease: 8, anchor: 0.19, wPct: 60 },
-  jacket: { d: "M30 8 L42 4 Q50 12 58 4 L70 8 L96 70 L84 74 L72 38 L72 94 L28 94 L28 38 L16 74 L4 70 Z", torso: 44, topY: 4, key: "bust", ease: 12, anchor: 0.19, wPct: 66 },
-  dress:  { d: "M38 4 L44 4 Q50 12 56 4 L62 4 L66 30 L60 36 L86 96 L14 96 L40 36 L34 30 Z", torso: 32, topY: 4, key: "bust", ease: 6, anchor: 0.19, wPct: 52 },
-  bottom: { d: "M25 5 L75 5 L80 95 L56 95 L50 35 L44 95 L20 95 Z", torso: 50, topY: 5, key: "waist", ease: 6, anchor: 0.37, wPct: 44 },
-  skirt:  { d: "M30 5 L70 5 L88 95 L12 95 Z", torso: 40, topY: 5, key: "waist", ease: 6, anchor: 0.37, wPct: 40 }
+  top:    { d: "M30 10 L42 6 Q50 14 58 6 L70 10 L92 26 L82 40 L72 33 L72 92 L28 92 L28 33 L18 40 L8 26 Z", topY: 6, botY: 92, key: "bust", ease: 8, sw: 40 },
+  jacket: { d: "M30 8 L42 4 Q50 12 58 4 L70 8 L96 70 L84 74 L72 38 L72 94 L28 94 L28 38 L16 74 L4 70 Z", topY: 4, botY: 94, key: "bust", ease: 12, sw: 40 },
+  dress:  { d: "M38 4 L44 4 Q50 12 56 4 L62 4 L66 30 L60 36 L86 96 L14 96 L40 36 L34 30 Z", topY: 4, botY: 96, key: "bust", ease: 6, sw: 32 },
+  bottom: { d: "M25 5 L75 5 L80 95 L56 95 L50 35 L44 95 L20 95 Z", topY: 5, botY: 95, key: "waist", ease: 6, sw: 50 },
+  skirt:  { d: "M30 5 L70 5 L88 95 L12 95 Z", topY: 5, botY: 95, key: "waist", ease: 6, sw: 40 },
+  shoes:  { d: "M8 50 Q30 38 48 52 L92 58 L92 78 L8 78 Z", topY: 38, botY: 78, key: "hips", ease: 0, sw: 80 }
 };
-const NAMES = { top: "Top", jacket: "Jacket", dress: "Dress", bottom: "Trousers", skirt: "Skirt" };
-
-const CATALOG = [
-  { id: 1, name: "Relaxed cotton tee", type: "top", color: "#e8dfcf", price: 12.99, styles: ["casual", "minimal"] },
-  { id: 2, name: "Burgundy knit sweater", type: "top", color: "#6e1f2e", price: 29.99, styles: ["smart", "casual"] },
-  { id: 3, name: "Oversized blazer", type: "jacket", color: "#8c8577", price: 59.99, styles: ["smart", "minimal"] },
-  { id: 4, name: "Bomber jacket", type: "jacket", color: "#2f3a2f", price: 54.99, styles: ["street", "casual"] },
-  { id: 5, name: "Wide-leg jeans", type: "bottom", color: "#5b7391", price: 39.99, styles: ["casual", "street"] },
-  { id: 6, name: "Cargo trousers", type: "bottom", color: "#6b6a4c", price: 34.99, styles: ["street"] },
-  { id: 7, name: "Tailored trousers", type: "bottom", color: "#2b2b30", price: 44.99, styles: ["smart", "minimal"] },
-  { id: 8, name: "Satin slip skirt", type: "skirt", color: "#b9a183", price: 27.99, styles: ["minimal", "smart"] },
-  { id: 9, name: "Wrap midi dress", type: "dress", color: "#8e3b46", price: 49.99, styles: ["smart", "casual"] },
-  { id: 10, name: "Linen shirt dress", type: "dress", color: "#d6cdb8", price: 42.99, styles: ["minimal", "casual"] },
-  { id: 11, name: "Oversized hoodie", type: "top", color: "#3d3d42", price: 32.99, styles: ["street", "casual"] },
-  { id: 12, name: "Trench coat", type: "jacket", color: "#b79b6e", price: 79.99, styles: ["minimal", "smart"] }
-];
-let customItems = [];
-let filter = "all";
-let current = null;
-let pos = { x: 200, y: 300 };
-const cv = $("cv"), ctx = cv.getContext("2d");
-const sizeNames = F.CHART.map((r) => r.s);
-
-/* ---------- profile ---------- */
-function downscale(file, maxSide) {
-  return new Promise((res) => {
-    const img = new Image();
-    img.onload = () => {
-      const k = Math.min(1, maxSide / Math.max(img.width, img.height));
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.width * k);
-      c.height = Math.round(img.height * k);
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      res(c.toDataURL("image/jpeg", 0.85));
-    };
-    img.src = URL.createObjectURL(file);
-  });
+function fallbackSVG(item) {
+  const s = SHAPES[item.type] || SHAPES.top;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 133"><rect width="100" height="133" fill="#f1ebe1"/><g transform="translate(5,18) scale(.9)"><path d="${s.d}" fill="${item.color}" stroke="rgba(0,0,0,.3)" stroke-width="1"/></g></svg>`;
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
+// Images that fail to load fall back to a coloured silhouette (error events don't bubble, so capture).
+document.addEventListener("error", (e) => {
+  const t = e.target;
+  if (t.tagName === "IMG" && t.dataset.id && !t.dataset.fb) { t.dataset.fb = 1; t.src = fallbackSVG(CAT.find((i) => i.id == t.dataset.id)); }
+}, true);
+
+/* ---------- helpers ---------- */
+const unitIn = () => profile.units === "in";
+const toDisp = (cm, k) => cm == null || cm === "" ? "" : (k === "wt" ? (unitIn() ? +(cm * 2.2046).toFixed(1) : +cm) : (unitIn() ? +(cm / 2.54).toFixed(1) : +cm));
+const fromDisp = (v, k) => v === "" || isNaN(v) ? null : (k === "wt" ? (unitIn() ? v / 2.2046 : v) : (unitIn() ? v * 2.54 : v));
+const hasBody = () => profile.bust && profile.waist && profile.hips;
+const chart = () => F.chartFor(profile.gender);
+const money = (n) => "$" + n;
+const isBottomType = (t) => t === "bottom" || t === "skirt";
+function recFor(item) {
+  if (item.type === "shoes") return null;
+  const C = chart();
+  if (item.type === "dress") {
+    const a = F.recommendSize(profile, false, C), b = F.recommendSize(profile, true, C);
+    if (!a || !b) return a || b;
+    const ia = C.findIndex((r) => r.s === a.size), ib = C.findIndex((r) => r.s === b.size);
+    return ia >= ib ? a : b;
+  }
+  return F.recommendSize(profile, isBottomType(item.type), C);
+}
+const sizeLabel = (size, item) => F.regionLabel(size, profile.region, profile.gender, isBottomType(item.type));
 const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
-let photoImg = null;
-async function refreshPhoto() {
-  photoImg = profile.photo ? await loadImg(profile.photo) : null;
-  $("preview").src = profile.photo || "";
-  $("drop").classList.toggle("has", !!profile.photo);
-  $("rmPhoto").hidden = !profile.photo;
-  $("dropText").innerHTML = profile.photo ? "Photo saved<br><small>Click to replace</small>" : "Choose a full-body photo<br><small>Stays on your device. Used only for try-on.</small>";
-}
-function setMode(photo) {
-  $("m-photo").classList.toggle("on", photo);
-  $("m-dims").classList.toggle("on", !photo);
-  $("photoBox").hidden = !photo;
-  $("dimsNote").hidden = photo;
-  profile.mode = photo ? "photo" : "dims";
-}
-function hasBody() { return profile.bust && profile.waist && profile.hips; }
-function usePhoto() { return profile.mode !== "dims" && photoImg; }
 
-function renderSummary() {
-  const top = F.recommendSize(profile, false), bot = F.recommendSize(profile, true), shape = F.bodyShape(profile);
-  if (!top) { $("summary").innerHTML = ""; return; }
-  const picks = F.STYLE_PICKS[profile.style || "casual"];
-  $("summary").innerHTML = `
-    <div class="stat"><div><small>Tops</small><div class="big">${top.size}</div></div><div><small>Bottoms</small><div class="big">${bot.size}</div></div>
-    <small>Confidence: ${top.confidence}${top.alt ? `<br>Between sizes? ${top.alt} for a looser fit.` : ""}</small></div>
-    ${shape ? `<small>Best cuts for a <b>${shape}</b> shape</small><div class="chips">${F.SHAPE_TIPS[shape].map((t) => `<span class="chip">${t}</span>`).join("")}</div>` : ""}
-    <small>Your ${profile.style} staples</small><div class="chips">${picks.map((t) => `<span class="chip">${t}</span>`).join("")}</div>`;
+/* ---------- product card ---------- */
+function card(item) {
+  const r = recFor(item), fav = favs.includes(item.id);
+  return `<div class="item ${current && current.id === item.id ? "on" : ""}">
+    <div class="ph"><img src="${item.image}" data-id="${item.id}" alt="${item.name}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=fallbackSVG(CAT.find(i=>i.id==${item.id}))">
+      <button class="heart ${fav ? "on" : ""}" data-fav="${item.id}" aria-label="Save">${fav ? "♥" : "♡"}</button></div>
+    <div class="body"><span class="br">${item.brand}</span><b>${item.name}</b>
+      <span><span class="price">${money(item.price)}</span> ${r ? `<span class="sz">· Size ${sizeLabel(r.size, item)}</span>` : ""}</span>
+      <div class="acts">${item.type !== "shoes" ? `<button class="try" data-try="${item.id}">Try on</button>` : ""}<a class="buy" href="${item.url}" target="_blank" rel="noopener sponsored">Buy at ${item.retailer} ↗</a></div>
+    </div></div>`;
+}
+
+/* ---------- matching / filtering ---------- */
+function genderOK(item) {
+  if (profile.gender === "unisex") return true;
+  return item.gender === "unisex" || item.gender === profile.gender;
+}
+function score(item) {
+  let s = 0;
+  if (item.styles.includes(profile.style)) s += 3;
+  if (profile.retailers.includes(item.retailer)) s += 2;
+  if (!profile.budget || item.price <= profile.budget) s += 1;
+  return s;
+}
+function filtered() {
+  const t = $("fType").value, tr = $("fTrend").value, rt = $("fRetailer").value, mine = $("fMine").checked;
+  let list = CAT.filter((i) => (t === "all" || i.type === t) && (tr === "all" || i.trends.includes(tr)) && (rt === "all" || i.retailer === rt));
+  if (mine) list = list.filter((i) => genderOK(i) && (!profile.budget || i.price <= profile.budget));
+  const s = $("fSort").value;
+  if (s === "low") list.sort((a, b) => a.price - b.price);
+  else if (s === "high") list.sort((a, b) => b.price - a.price);
+  else list.sort((a, b) => score(b) - score(a));
+  return list;
 }
 
 /* ---------- trends ---------- */
 function renderTrends() {
-  $("trendList").innerHTML = F.TRENDS.map((t, i) => `
-    <div class="card"><span class="tag">${t.tag}</span><h3>${t.name}</h3><p class="hint">${t.desc}</p>
-    <button class="link" data-q="${t.q}">Shop this trend →</button></div>`).join("");
-  $("trendList").querySelectorAll("button").forEach((b) => b.onclick = () => {
-    filter = "trend:" + b.dataset.q;
-    show("shop");
-  });
+  $("statItems").textContent = CAT.length;
+  $("statBrands").textContent = new Set(CAT.map((i) => i.retailer)).size;
+  $("trendList").innerHTML = F.TRENDS.map((t) => `<button class="trend" data-trend="${t.id}" style="background-image:url('${t.hero}')"><div><span class="tag">${t.tag}</span><h3>${t.name}</h3><p>${t.desc}</p></div></button>`).join("");
+  const picks = CAT.filter(genderOK).sort((a, b) => score(b) - score(a)).slice(0, 8);
+  $("trendPicks").innerHTML = picks.map(card).join("");
 }
 
 /* ---------- shop ---------- */
-const TREND_MATCH = {
-  "linen shirt": [1, 10, 12], "wide jeans": [5], "oversized blazer": [3], "mesh top": [1, 11],
-  "cargo trousers": [6], "satin skirt": [8], "burgundy": [2, 9], "knit polo": [2]
-};
-function allItems() { return CATALOG.concat(customItems); }
-function visible() {
-  let list = allItems();
-  if (filter.startsWith("trend:")) { const ids = TREND_MATCH[filter.slice(6)] || []; list = list.filter((i) => ids.includes(i.id)); }
-  else if (filter === "mine") list = list.filter((i) => i.custom || i.styles.includes(profile.style || "casual"));
-  else if (filter !== "all") list = list.filter((i) => i.type === filter);
-  return list;
-}
-function renderFilters() {
-  const opts = [["all", "All"], ["mine", "For my style"], ["top", "Tops"], ["jacket", "Jackets"], ["dress", "Dresses"], ["bottom", "Trousers"], ["skirt", "Skirts"]];
-  if (filter.startsWith("trend:")) opts.push([filter, "Trend: " + filter.slice(6)]);
-  $("filters").innerHTML = opts.map(([k, l]) => `<button data-f="${k}" class="${filter === k ? "on" : ""}">${l}</button>`).join("");
-  $("filters").querySelectorAll("button").forEach((b) => b.onclick = () => { filter = b.dataset.f; renderShop(); });
-}
-function recFor(item) {
-  const bottom = item.type === "bottom" || item.type === "skirt";
-  return F.recommendSize(profile, bottom);
-}
-function drawGarment(c, item, w, h) {
-  const g = c.getContext("2d");
-  g.clearRect(0, 0, w, h);
-  g.save();
-  if (item.img) {
-    const s = Math.min(w / item.img.width, h / item.img.height) * 0.9;
-    g.drawImage(item.img, (w - item.img.width * s) / 2, (h - item.img.height * s) / 2, item.img.width * s, item.img.height * s);
-  } else {
-    const s = Math.min(w, h) / 100 * 0.9;
-    g.translate((w - 100 * s) / 2, (h - 100 * s) / 2);
-    g.scale(s, s);
-    paintShape(g, item);
-  }
-  g.restore();
-}
-function paintShape(g, item) {
-  const p = new Path2D(SHAPES[item.type].d);
-  g.globalAlpha = 0.93;
-  g.fillStyle = item.color;
-  g.fill(p);
-  g.globalAlpha = 1;
-  g.lineWidth = 1;
-  g.strokeStyle = "rgba(0,0,0,.35)";
-  g.stroke(p);
+function initFilters() {
+  $("fTrend").innerHTML = `<option value="all">All trends</option>` + F.TRENDS.map((t) => `<option value="${t.id}">${t.name}</option>`).join("");
+  const rs = [...new Set(CAT.map((i) => i.retailer))].sort();
+  $("fRetailer").innerHTML = `<option value="all">All retailers</option>` + rs.map((r) => `<option>${r}</option>`).join("");
+  ["fType", "fTrend", "fRetailer", "fSort", "fMine"].forEach((id) => $(id).onchange = renderShop);
+  $("retailerChecks").innerHTML = rs.map((r) => `<label class="chip"><input type="checkbox" value="${r}" ${profile.retailers.includes(r) ? "checked" : ""}>${r}</label>`).join("");
+  $("retailerChecks").onchange = () => {
+    profile.retailers = [...$("retailerChecks").querySelectorAll("input:checked")].map((i) => i.value);
+    persist();
+  };
 }
 function renderShop() {
-  $("shopEmpty").hidden = hasBody();
-  renderFilters();
-  const list = visible();
-  $("catalog").innerHTML = "";
-  if (!list.length) $("catalog").innerHTML = "<p class='hint'>Nothing here yet. Try another filter.</p>";
-  list.forEach((item) => {
-    const b = document.createElement("button");
-    b.className = "item" + (current && current.id === item.id ? " on" : "");
-    const c = document.createElement("canvas");
-    c.width = 200; c.height = 160;
-    drawGarment(c, item, 200, 160);
-    const r = recFor(item);
-    b.append(c);
-    b.insertAdjacentHTML("beforeend", `<b>${item.name}</b><span>${item.price ? "$" + item.price : NAMES[item.type]}</span> ${r ? `<span class="sz"> · size ${r.size}</span>` : ""}`);
-    b.onclick = () => select(item);
-    $("catalog").append(b);
-  });
-}
-function select(item) {
-  current = item;
-  const r = recFor(item);
-  $("sizeSel").innerHTML = sizeNames.map((s) => `<option ${r && r.size === s ? "selected" : ""}>${s}</option>`).join("");
-  $("itemName").textContent = item.name;
-  $("itemMeta").textContent = NAMES[item.type] + (item.price ? " · $" + item.price : "") + (r ? ` · we suggest ${r.size}` : "");
-  resetPlacement();
-  renderShop();
-  update();
+  const list = filtered();
+  $("resultInfo").textContent = list.length + " items" + (hasBody() ? "" : " · add your measurements in Measure to see your size on every item");
+  $("catalog").innerHTML = list.length ? list.map(card).join("") : "<p class='hint'>Nothing matches. Loosen the filters or untick “For my profile”.</p>";
 }
 
-/* ---------- try-on canvas ---------- */
-function ppc() { return (cv.height * 0.95) / (profile.height || 170); } // pixels per cm in model mode
-function sizeRow() { return F.CHART.find((r) => r.s === $("sizeSel").value); }
-function resetPlacement() {
-  if (!current) return;
-  const sh = current.img ? { anchor: current.type === "bottom" || current.type === "skirt" ? 0.37 : 0.19, wPct: 60, torso: 80, topY: 0 } : SHAPES[current.type];
-  const photoMode = usePhoto();
-  if (!photoMode && hasBody() && !current.img) {
-    const row = sizeRow();
-    const circ = row[SHAPES[current.type].key] + SHAPES[current.type].ease;
-    const torsoPx = (circ / 2.6) * ppc();
-    const totalPx = torsoPx / (sh.torso / 100);
-    $("scale").value = Math.min(130, Math.max(20, Math.round(totalPx / cv.width * 100)));
-  } else {
-    $("scale").value = sh.wPct;
-  }
-  const u = cv.width * $("scale").value / 100 / 100;
-  const photoH = photoMode ? cv.height : cv.height * 0.95;
-  const top = photoMode ? cv.height * (sh.anchor + 0.0) : cv.height * 0.025 + photoH * sh.anchor;
-  pos = { x: cv.width / 2, y: top + (50 - sh.topY) * u };
+/* ---------- try-on ---------- */
+const cv = $("cv"), ctx = cv.getContext("2d");
+let current = null, photoImg = null, photoPose = null, off = { x: 0, y: 0 };
+function modelPose() {
+  const b = profile.bust || 90, h = profile.hips || 98;
+  return { detected: true, shoulder: { x: .5, y: .22 }, hip: { x: .5, y: .52 }, waist: { x: .5, y: .4 }, shoulderWidth: .26 * Math.pow(b / 90, .8), hipWidth: .2 * Math.pow(h / 98, .8), torsoLength: .3, ankle: { x: .5, y: .97 }, head: { x: .5, y: .08 } };
 }
-function sizeCanvasToPhoto() {
-  if (usePhoto()) {
-    cv.width = 400;
-    cv.height = Math.round(400 * photoImg.height / photoImg.width);
-  } else { cv.width = 400; cv.height = 640; }
-}
-function drawModel() {
-  const H = cv.height, W = cv.width, cx = W / 2, k = ppc(), top = H * 0.025, bh = H * 0.95;
-  const y = (f) => top + bh * f;
-  const hw = (cm) => (cm / 2.6) * k / 2;
-  const b = profile.bust || 90, w = profile.waist || 74, h = profile.hips || 98;
+function curPose() { return photoImg ? (photoPose || F.pose.fallback()) : modelPose(); }
+function drawModel(P, W, H) {
   ctx.fillStyle = "#e0d5c6";
-  ctx.strokeStyle = "#c9bba8";
-  ctx.beginPath(); ctx.ellipse(cx, y(0.06), bh * 0.04, bh * 0.052, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillRect(cx - bh * 0.015, y(0.1), bh * 0.03, bh * 0.05);
+  const cx = P.shoulder.x * W, sw = P.shoulderWidth * W, hw = P.hipWidth * W * 1.1;
+  const ww = Math.min(sw, hw * 1.6) * (profile.waist ? .75 * (profile.waist / 74) : .75);
+  ctx.beginPath(); ctx.ellipse(cx, P.head.y * H, H * .04, H * .052, 0, 0, 7); ctx.fill();
+  ctx.fillRect(cx - 8, P.head.y * H + H * .04, 16, H * .05);
   ctx.beginPath();
-  ctx.moveTo(cx - hw(b) * 1.05, y(0.19)); ctx.lineTo(cx + hw(b) * 1.05, y(0.19));
-  ctx.lineTo(cx + hw(b), y(0.27)); ctx.lineTo(cx + hw(w), y(0.38)); ctx.lineTo(cx + hw(h), y(0.5));
-  ctx.lineTo(cx - hw(h), y(0.5)); ctx.lineTo(cx - hw(w), y(0.38)); ctx.lineTo(cx - hw(b), y(0.27));
-  ctx.closePath(); ctx.fill();
-  const leg = hw(h) * 0.9;
-  ctx.fillRect(cx - leg - 2, y(0.49), leg, bh * 0.47);
-  ctx.fillRect(cx + 2, y(0.49), leg, bh * 0.47);
-  const arm = bh * 0.02;
-  ctx.fillRect(cx - hw(b) * 1.05 - arm * 1.6, y(0.2), arm * 1.6, bh * 0.3);
-  ctx.fillRect(cx + hw(b) * 1.05, y(0.2), arm * 1.6, bh * 0.3);
+  ctx.moveTo(cx - sw / 2, P.shoulder.y * H); ctx.lineTo(cx + sw / 2, P.shoulder.y * H);
+  ctx.lineTo(cx + ww / 2, P.waist.y * H); ctx.lineTo(cx + hw / 2, P.hip.y * H);
+  ctx.lineTo(cx - hw / 2, P.hip.y * H); ctx.lineTo(cx - ww / 2, P.waist.y * H); ctx.closePath(); ctx.fill();
+  const legW = hw * .46;
+  ctx.fillRect(cx - hw / 2, P.hip.y * H - 4, legW, (P.ankle.y - P.hip.y) * H);
+  ctx.fillRect(cx + hw / 2 - legW, P.hip.y * H - 4, legW, (P.ankle.y - P.hip.y) * H);
+  ctx.fillRect(cx - sw / 2 - 16, P.shoulder.y * H, 14, H * .3);
+  ctx.fillRect(cx + sw / 2 + 2, P.shoulder.y * H, 14, H * .3);
+}
+function sizeFactor() {
+  const C = chart(), r = current && recFor(current);
+  if (!r) return 1;
+  const d = C.findIndex((x) => x.s === $("sizeSel").value) - C.findIndex((x) => x.s === r.size);
+  return 1 + d * 0.07;
+}
+function drawGarment(P, W, H) {
+  const sh = SHAPES[current.type], f = sizeFactor() * $("scale").value / 100;
+  let sx, sy, top, cx;
+  const t = current.type;
+  if (t === "top" || t === "jacket") {
+    sx = P.shoulderWidth * W * 1.15 / sh.sw * f;
+    top = (P.shoulder.y - .015) * H;
+    const bottom = (P.hip.y + (t === "jacket" ? .12 : .06)) * H;
+    sy = (bottom - top) / (sh.botY - sh.topY);
+    cx = P.shoulder.x * W;
+  } else if (t === "dress") {
+    sx = P.shoulderWidth * W * 1.1 / sh.sw * f;
+    top = (P.shoulder.y - .015) * H;
+    sy = ((P.hip.y + (P.ankle.y - P.hip.y) * .55) * H - top) / (sh.botY - sh.topY);
+    cx = P.shoulder.x * W;
+  } else if (t === "bottom") {
+    sx = P.hipWidth * W * 1.35 / sh.sw * f;
+    top = P.waist.y * H;
+    sy = (P.ankle.y * H - top) / (sh.botY - sh.topY);
+    cx = P.hip.x * W;
+  } else {
+    sx = P.hipWidth * W * 1.3 / sh.sw * f;
+    top = P.waist.y * H;
+    sy = ((P.hip.y + (P.ankle.y - P.hip.y) * .5) * H - top) / (sh.botY - sh.topY);
+    cx = P.hip.x * W;
+  }
+  ctx.save();
+  ctx.translate(cx - 50 * sx + off.x, top - sh.topY * sy + off.y);
+  ctx.scale(sx, sy);
+  const p = new Path2D(sh.d);
+  ctx.globalAlpha = .94; ctx.fillStyle = current.color; ctx.fill(p);
+  ctx.globalAlpha = 1; ctx.save(); ctx.clip(p);
+  const g = ctx.createLinearGradient(0, 0, 100, 0);
+  g.addColorStop(0, "rgba(0,0,0,.18)"); g.addColorStop(.45, "rgba(255,255,255,.12)"); g.addColorStop(1, "rgba(0,0,0,.2)");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 100, 100); ctx.restore();
+  ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.stroke(p);
+  ctx.restore();
 }
 function update() {
-  if (current && !current.__placed) current.__placed = true;
-  sizeCanvasToPhoto();
-  ctx.clearRect(0, 0, cv.width, cv.height);
-  ctx.fillStyle = "#f3ece1"; ctx.fillRect(0, 0, cv.width, cv.height);
-  if (usePhoto()) ctx.drawImage(photoImg, 0, 0, cv.width, cv.height);
-  else if (hasBody() || profile.height) drawModel();
-  else { ctx.fillStyle = "#7a736b"; ctx.font = "15px system-ui"; ctx.textAlign = "center"; ctx.fillText("Add your measurements to see a preview", cv.width / 2, cv.height / 2); }
-  if (!current) return;
-  const wpx = cv.width * $("scale").value / 100, u = wpx / 100;
-  ctx.save();
-  if (current.img) {
-    const hpx = wpx * current.img.height / current.img.width;
-    ctx.drawImage(current.img, pos.x - wpx / 2, pos.y - hpx / 2, wpx, hpx);
-  } else {
-    ctx.translate(pos.x - 50 * u, pos.y - 50 * u);
-    ctx.scale(u, u);
-    paintShape(ctx, current);
-  }
-  ctx.restore();
-  renderReport();
+  cv.width = 400;
+  cv.height = photoImg ? Math.round(400 * photoImg.height / photoImg.width) : 640;
+  const W = cv.width, H = cv.height, P = curPose();
+  ctx.fillStyle = "#f3ece1"; ctx.fillRect(0, 0, W, H);
+  if (photoImg) ctx.drawImage(photoImg, 0, 0, W, H);
+  else if (hasBody() || profile.height) drawModel(P, W, H);
+  else { ctx.fillStyle = "#7a736b"; ctx.font = "15px system-ui"; ctx.textAlign = "center"; ctx.fillText("Add measurements or a photo to preview", W / 2, H / 2); }
+  if (current && current.type !== "shoes") { drawGarment(P, W, H); renderReport(); }
+  $("poseNote").textContent = photoImg ? (photoPose ? (photoPose.detected ? "Body detected: garment is fitted to your shoulders and hips." : "Couldn't detect your pose; using a centred template. Drag to adjust.") : "Detecting your body…") : "";
 }
 function renderReport() {
-  const row = sizeRow();
-  if (!row || !hasBody()) { $("fitReport").innerHTML = ""; return; }
+  const row = chart().find((r) => r.s === $("sizeSel").value);
+  if (!row || !hasBody()) { $("fitReport").innerHTML = hasBody() ? "" : "<div>Add your measurements for a fit report.</div>"; return; }
   const sh = SHAPES[current.type];
-  const keys = sh.key === "bust" ? [["bust", "Chest"], ["waist", "Waist"]] : [["waist", "Waist"], ["hips", "Hips"]];
+  const keys = current.type === "dress" ? [["bust", "Bust"], ["waist", "Waist"], ["hips", "Hips"]] : sh.key === "bust" ? [["bust", "Chest"], ["waist", "Waist"]] : [["waist", "Waist"], ["hips", "Hips"]];
   const ease = { slim: -2, regular: 0, loose: 4 }[profile.fit || "regular"];
   $("fitReport").innerHTML = keys.map(([k, label]) => {
-    const d = row[k] - profile[k];
+    const d = Math.round(row[k] - profile[k]);
     let cls = "good", msg = "comfortable fit";
     if (d < -1) { cls = "tight"; msg = `about ${Math.abs(d)} cm too tight`; }
-    else if (d < 3 + ease) { cls = "good"; msg = "close, body-hugging fit"; }
+    else if (d < 3 + ease) msg = "close, body-hugging fit";
     else if (d > 12) { cls = "loose"; msg = `about ${d} cm of extra room (very loose)`; }
     else if (d > 7) { cls = "loose"; msg = `${d} cm of room (relaxed)`; }
     return `<div class="${cls}"><b>${label}:</b> ${msg}</div>`;
   }).join("");
 }
+function selectItem(item) {
+  current = item; off = { x: 0, y: 0 };
+  const r = recFor(item), C = chart();
+  $("sizeSel").innerHTML = C.map((x) => `<option value="${x.s}" ${r && r.size === x.s ? "selected" : ""}>${sizeLabel(x.s, item)}</option>`).join("");
+  $("scale").value = 100;
+  $("itemName").textContent = item.name;
+  $("itemMeta").innerHTML = `${item.brand} · ${money(item.price)}${r ? ` · we suggest <b>${sizeLabel(r.size, item)}</b> (${r.confidence} confidence)${r.alt ? `, ${sizeLabel(r.alt, item)} for looser` : ""}` : ""}`;
+  $("tryActions").innerHTML = `<a class="primary" href="${item.url}" target="_blank" rel="noopener sponsored">Buy at ${item.retailer} ↗</a><button class="ghost" data-fav="${item.id}">${favs.includes(item.id) ? "♥ Saved" : "♡ Save"}</button>`;
+  update();
+}
 
-/* ---------- custom upload with background cut-out ---------- */
-function cutout(img) {
-  const w = 500, h = Math.round(img.height * (w / img.width));
-  const c = document.createElement("canvas");
-  c.width = w; c.height = h;
-  const x = c.getContext("2d");
-  x.drawImage(img, 0, 0, w, h);
-  const d = x.getImageData(0, 0, w, h), px = d.data;
-  const bg = (i) => px[i] > 222 && px[i + 1] > 222 && px[i + 2] > 222;
-  const seen = new Uint8Array(w * h), stack = [];
-  for (let i = 0; i < w; i++) stack.push(i, (h - 1) * w + i);
-  for (let j = 0; j < h; j++) stack.push(j * w, j * w + w - 1);
-  while (stack.length) {
-    const p = stack.pop();
-    if (seen[p] || !bg(p * 4)) continue;
-    seen[p] = 1; px[p * 4 + 3] = 0;
-    const cxp = p % w;
-    if (cxp > 0) stack.push(p - 1);
-    if (cxp < w - 1) stack.push(p + 1);
-    if (p >= w) stack.push(p - w);
-    if (p < w * (h - 1)) stack.push(p + w);
-  }
-  x.putImageData(d, 0, 0);
-  return c;
+/* ---------- measure ---------- */
+function renderMeasure() {
+  document.querySelectorAll(".ul").forEach((e) => e.textContent = unitIn() ? "in" : "cm");
+  document.querySelectorAll(".wl").forEach((e) => e.textContent = unitIn() ? "lb" : "kg");
+  document.querySelectorAll("#unitSeg button").forEach((b) => b.classList.toggle("on", b.dataset.unit === profile.units));
+  const top = F.recommendSize(profile, false, chart()), bot = F.recommendSize(profile, true, chart());
+  if (!top) { $("sizeResult").innerHTML = "Enter bust, waist and hips to see your size."; $("chartWrap").innerHTML = ""; return; }
+  const shape = F.bodyShape(profile), note = F.heightWeightNote(profile), reg = profile.region;
+  $("sizeResult").innerHTML = `
+    <div class="stat"><div><small>Tops (${reg})</small><div class="big">${F.regionLabel(top.size, reg, profile.gender, false)}</div></div>
+    <div><small>Bottoms (${reg})</small><div class="big">${F.regionLabel(bot.size, reg, profile.gender, true)}</div></div>
+    <small>Confidence: ${top.confidence}${top.alt ? `<br>Between sizes? ${F.regionLabel(top.alt, reg, profile.gender, false)} for a looser fit.` : ""}</small></div>
+    ${note ? `<p class="hint">${note}</p>` : ""}
+    ${shape ? `<h3>Best cuts for a ${shape} shape</h3><div class="chips">${F.SHAPE_TIPS[shape].map((t) => `<span class="chip">${t}</span>`).join("")}</div>` : ""}
+    <h3>Your ${profile.style} staples</h3><div class="chips">${F.STYLE_PICKS[profile.style].map((t) => `<span class="chip">${t}</span>`).join("")}</div>
+    <button class="primary" data-go="shop">See clothes in my size</button>`;
+  const u = (v) => unitIn() ? (v / 2.54).toFixed(1) : Math.round(v);
+  $("chartWrap").innerHTML = `<h3>Size chart (${unitIn() ? "inches" : "cm"})</h3><table><tr><th>Size</th><th>${reg}</th><th>Bust</th><th>Waist</th><th>Hips</th></tr>${chart().map((r) => `<tr class="${r.s === top.size ? "me" : ""}"><td>${r.s}</td><td>${F.regionLabel(r.s, reg, profile.gender, false)}</td><td>${u(r.bust)}</td><td>${u(r.waist)}</td><td>${u(r.hips)}</td></tr>`).join("")}</table>`;
+}
+function fillForm() {
+  document.querySelectorAll("[data-k]").forEach((el) => {
+    const k = el.dataset.k, v = profile[k];
+    el.value = el.dataset.u ? toDisp(v, el.dataset.u) : (v == null || v === 0 ? "" : v);
+  });
+}
+
+/* ---------- photo ---------- */
+function downscale(file, max) {
+  return new Promise((res) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      res(c.toDataURL("image/jpeg", .85));
+    };
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function refreshPhoto() {
+  photoImg = photoData ? await loadImg(photoData).catch(() => null) : null;
+  photoPose = null;
+  $("preview").src = photoData || "";
+  $("drop").classList.toggle("has", !!photoImg);
+  $("rmPhoto").hidden = !photoImg;
+  $("dropText").innerHTML = photoImg ? "Photo saved<br><small>Click to replace</small>" : "Choose a full-body photo<br><small>Stays on your device.</small>";
+  update();
+  if (photoImg) { const img = photoImg; const p = await F.pose.detect(img); if (img === photoImg) { photoPose = p; update(); } }
 }
 
 /* ---------- navigation ---------- */
 function show(tab) {
   document.querySelectorAll(".tab").forEach((s) => { s.hidden = s.id !== tab; });
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
-  if (tab === "shop") { renderShop(); if (current) { resetPlacement(); } update(); }
+  if (tab === "trends") renderTrends();
+  if (tab === "shop") { renderShop(); update(); }
+  if (tab === "measure") renderMeasure();
+  if (tab === "saved") renderSaved();
+  scrollTo(0, 0);
+}
+function renderSaved() {
+  const list = CAT.filter((i) => favs.includes(i.id)), total = list.reduce((s, i) => s + i.price, 0);
+  $("savedInfo").textContent = list.length ? `${list.length} items · ${money(total)} total` : "Nothing saved yet. Tap the heart on any item.";
+  $("savedList").innerHTML = list.map(card).join("");
+  $("copyList").hidden = !list.length;
+}
+function toggleFav(id) {
+  id = +id;
+  favs = favs.includes(id) ? favs.filter((x) => x !== id) : favs.concat(id);
+  persist(); $("favCount").textContent = favs.length;
+  const active = document.querySelector(".tab:not([hidden])").id;
+  if (active === "saved") renderSaved(); else if (active === "trends") renderTrends(); else renderShop();
+  if (current) { $("tryActions").querySelector("[data-fav]").textContent = favs.includes(current.id) ? "♥ Saved" : "♡ Save"; }
 }
 
-async function init() {
-  FIELDS.forEach((f) => { if (profile[f] != null) $(f).value = profile[f]; });
-  setMode(profile.mode !== "dims");
-  await refreshPhoto();
-  renderSummary();
-  renderTrends();
-  document.querySelectorAll("#nav button").forEach((b) => b.onclick = () => show(b.dataset.tab));
-  $("m-photo").onclick = () => { setMode(true); persist(); };
-  $("m-dims").onclick = () => { setMode(false); persist(); };
-  $("photo").onchange = async (e) => {
-    if (!e.target.files[0]) return;
-    profile.photo = await downscale(e.target.files[0], 900);
-    persist(); await refreshPhoto();
-  };
-  $("rmPhoto").onclick = async (e) => { e.preventDefault(); delete profile.photo; persist(); await refreshPhoto(); };
-  $("save").onclick = () => {
-    FIELDS.forEach((f) => { const v = $(f).value; profile[f] = (f === "fit" || f === "style") ? v : (v ? Number(v) : null); });
-    persist(); renderSummary();
-    $("saved").hidden = false;
-    setTimeout(() => { $("saved").hidden = true; }, 1500);
-  };
-  $("sizeSel").onchange = () => { resetPlacement(); update(); };
-  $("scale").oninput = update;
-  let drag = false;
-  const at = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; };
-  cv.onpointerdown = (e) => { drag = true; cv.setPointerCapture(e.pointerId); pos = at(e); update(); };
-  cv.onpointermove = (e) => { if (drag) { pos = at(e); update(); } };
-  cv.onpointerup = () => { drag = false; };
-  $("customImg").onchange = async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
-    const img = await loadImg(URL.createObjectURL(f));
-    const item = { id: 1000 + customItems.length, name: "My upload " + (customItems.length + 1), type: $("customType").value, color: "#999", custom: true, styles: [], img: cutout(img) };
-    customItems.push(item);
-    filter = "all";
-    renderShop();
-    select(item);
-    e.target.value = "";
-  };
-  update();
-}
-init();
+/* ---------- events ---------- */
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tab],[data-go],[data-try],[data-fav],[data-trend],[data-unit]");
+  if (!t) return;
+  if (t.dataset.tab) show(t.dataset.tab);
+  else if (t.dataset.go) show(t.dataset.go);
+  else if (t.dataset.fav) toggleFav(t.dataset.fav);
+  else if (t.dataset.try) { const it = CAT.find((i) => i.id == t.dataset.try); show("shop"); selectItem(it); renderShop(); cv.scrollIntoView({ block: "center", behavior: "smooth" }); }
+  else if (t.dataset.trend) { show("shop"); $("fTrend").value = t.dataset.trend; renderShop(); }
+  else if (t.dataset.unit) { profile.units = t.dataset.unit; persist(); fillForm(); renderMeasure(); }
+});
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (!el.dataset || !el.dataset.k) return;
+  const k = el.dataset.k;
+  if (el.dataset.u) profile[k] = fromDisp(el.value === "" ? "" : +el.value, el.dataset.u);
+  else if (el.type === "number") profile[k] = el.value === "" ? 0 : +el.value;
+  else profile[k] = el.value;
+  persist(); renderMeasure(); if (current) update();
+});
+$("photo").onchange = async (e) => {
+  if (!e.target.files[0]) return;
+  photoData = await downscale(e.target.files[0], 900);
+  try { localStorage.setItem("fitme_photo", photoData); } catch (er) {}
+  refreshPhoto();
+};
+$("rmPhoto").onclick = (e) => { e.preventDefault(); photoData = null; try { localStorage.removeItem("fitme_photo"); } catch (er) {} refreshPhoto(); };
+$("sizeSel").onchange = update;
+$("scale").oninput = update;
+$("copyList").onclick = () => {
+  const txt = CAT.filter((i) => favs.includes(i.id)).map((i) => `${i.brand} ${i.name} ${money(i.price)} ${i.url}`).join("\n");
+  navigator.clipboard && navigator.clipboard.writeText(txt);
+  $("copyList").textContent = "Copied ✓";
+};
+let drag = null;
+cv.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY, ox: off.x, oy: off.y }; cv.setPointerCapture(e.pointerId); };
+cv.onpointermove = (e) => { if (!drag) return; const k = cv.width / cv.getBoundingClientRect().width; off = { x: drag.ox + (e.clientX - drag.x) * k, y: drag.oy + (e.clientY - drag.y) * k }; update(); };
+cv.onpointerup = () => { drag = null; };
+
+/* ---------- init ---------- */
+initFilters();
+fillForm();
+$("favCount").textContent = favs.length;
+renderTrends();
+renderMeasure();
+refreshPhoto();
