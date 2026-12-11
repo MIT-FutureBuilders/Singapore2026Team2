@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14100c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="FitMe">
+<link rel="manifest" href="manifest.json">
 <title>FitMe – Find your size. See it on you. Shop it.</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=6">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600&family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
 <header class="top">
@@ -14,23 +22,28 @@
     <button data-tab="shop">Shop &amp; Try on</button>
     <button data-tab="measure">Measure</button>
     <button data-tab="saved">Saved <i id="favCount">0</i></button>
+    <button data-tab="basket">Basket <i id="basketCount">0</i></button>
     <button data-tab="profile">Profile</button>
+    <button data-tab="games">👑 Games</button>
   </nav>
 </header>
 
 <main>
+<div class="ticker" aria-hidden="true"><div class="ticker-track"><span>✦ Free returns ✦ New drops every week ✦ Try it on your photo ✦ Measure once, shop happy ✦ Free returns ✦ New drops every week ✦ Try it on your photo ✦ Measure once, shop happy&nbsp;</span><span>✦ Free returns ✦ New drops every week ✦ Try it on your photo ✦ Measure once, shop happy ✦ Free returns ✦ New drops every week ✦ Try it on your photo ✦ Measure once, shop happy&nbsp;</span></div></div>
 <!-- TRENDS -->
 <section id="trends" class="tab">
   <div class="hero">
+<span class="wm" aria-hidden="true">ESSA</span>
+<span class="spark s1" aria-hidden="true">✦</span><span class="spark s2" aria-hidden="true">✦</span><span class="spark s3" aria-hidden="true">✦</span><span class="spark s4" aria-hidden="true">✦</span><span class="spark s5" aria-hidden="true">✦</span>
     <div>
       <span class="tag">Updated for this season</span>
       <h1>Know it fits before you buy it.</h1>
-      <p>Real pieces from Zara, COS, Levi's, Nike and more. We recommend your size, show it on you, and send you straight to the retailer.</p>
+      <p>Pick a style, see it on your body in your size, then shop it straight from Nike, Zara, H&amp;M, Uniqlo, Adidas, Lululemon, Gap, Levi's, Ralph Lauren, Mango, Amazon or Google Shopping.</p>
       <div class="row"><button class="primary w-auto" data-go="measure">Get my size</button><button class="ghost" data-go="shop">Browse &amp; try on</button></div>
     </div>
     <div class="hero-stats">
-      <div><b id="statItems">0</b><small>real products</small></div>
-      <div><b id="statBrands">0</b><small>retailers</small></div>
+      <div><b id="statItems">0</b><small>garment styles</small></div>
+      <div><b id="statBrands">0</b><small>big brands</small></div>
       <div><b>6</b><small>sizes mapped to US / UK / EU</small></div>
     </div>
   </div>
@@ -38,6 +51,8 @@
   <div id="trendList" class="trend-grid"></div>
   <h2 class="sec">Trending picks for you</h2>
   <div id="trendPicks" class="catalog"></div>
+  <h2 class="sec">Shop by store</h2>
+  <div id="storeList" class="store-row"></div>
 </section>
 
 <!-- SHOP -->
@@ -48,7 +63,14 @@
         <select id="fType"><option value="all">All types</option><option value="top">Tops</option><option value="jacket">Jackets</option><option value="dress">Dresses</option><option value="bottom">Trousers &amp; jeans</option><option value="skirt">Skirts</option><option value="shoes">Shoes</option></select>
         <select id="fTrend"></select>
         <select id="fRetailer"></select>
-        <select id="fSort"><option value="match">Best match</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select>
+        <select id="fMat"></select>
+        <div class="price-range" title="Drag the handles to set your price range">
+          <span class="pr-label">Price <b id="fPriceOut">Any</b></span>
+          <div class="pr-track"><div class="pr-fill" id="fPriceFill"></div>
+            <input type="range" id="fPmin" min="0" max="300" step="5" value="0" aria-label="Minimum price">
+            <input type="range" id="fPmax" min="0" max="300" step="5" value="300" aria-label="Maximum price"></div>
+        </div>
+        <select id="fSort"><option value="match">Best match</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="az">A to Z</option></select>
         <label class="chk"><input type="checkbox" id="fMine" checked> For my profile</label>
       </div>
       <div id="resultInfo" class="hint"></div>
@@ -65,7 +87,7 @@
       </div>
       <div id="fitReport" class="report"></div>
       <div class="row" id="tryActions"></div>
-      <p class="hint">Drag the picture to nudge the garment. Upload your photo in Profile for a true try-on.</p>
+      <p class="hint">Drag the picture to nudge the garment. Take a picture with the camera below — or upload a photo in Profile — for a true try-on.</p>
     </aside>
   </div>
 </section>
@@ -110,6 +132,34 @@
   <div class="row"><button class="ghost" id="copyList">Copy my wishlist</button></div>
 </section>
 
+<!-- BASKET -->
+<section id="basket" class="tab" hidden>
+  <h1>Your basket</h1>
+  <p class="lead">Sizes are matched to each brand. Change size, brand or quantity per line.</p>
+  <div class="basket-wrap"><div id="basketList"></div><aside id="basketSum"></aside></div>
+</section>
+
+<dialog id="payDlg" class="pay">
+  <button class="x" id="payClose" aria-label="Close">×</button>
+  <h2>Pay with card</h2>
+  <p class="hint" id="payTotal"></p>
+  <form id="payForm" novalidate>
+    <label>Name on card<input id="ccName" autocomplete="cc-name"></label>
+    <label>Card number <span id="ccType" class="cct"></span><input id="ccNum" inputmode="numeric" autocomplete="cc-number" placeholder="1234 5678 9012 3456"></label>
+    <div class="pay-row">
+      <label>Expiry<input id="ccExp" inputmode="numeric" autocomplete="cc-exp" placeholder="MM/YY"></label>
+      <label>CVC<input id="ccCvc" inputmode="numeric" autocomplete="cc-csc" maxlength="4" placeholder="123"></label>
+      <label>ZIP<input id="ccZip" autocomplete="postal-code"></label>
+    </div>
+    <div class="pay-row promo"><label>Promo code<input id="ccPromo" autocomplete="off" placeholder="Enter code"></label><button type="button" class="ghost" id="promoBtn">Apply</button></div>
+    <p id="promoMsg" class="hint"></p>
+    <p id="payErr" class="pay-err" role="alert"></p>
+    <button class="primary" id="payBtn" type="submit">Pay</button>
+    <p class="hint">🔒 Test mode: the card is checked but never charged or saved. Try 4242 4242 4242 4242.</p>
+  </form>
+  <div id="payDone" hidden><h3>✓ Payment approved</h3><p id="payDoneTxt"></p></div>
+</dialog>
+
 <!-- PROFILE -->
 <section id="profile" class="tab" hidden>
   <h1>Profile &amp; preferences</h1>
@@ -131,9 +181,8 @@
         <label>Shop for<select data-k="gender"><option value="women">Women</option><option value="men">Men</option><option value="unisex">Unisex / non-binary</option></select></label>
         <label>Size region<select data-k="region"><option>US</option><option>UK</option><option>EU</option></select></label>
         <label>Style<select data-k="style"><option value="casual">Casual</option><option value="smart">Smart</option><option value="street">Streetwear</option><option value="minimal">Minimal</option></select></label>
-        <label>Max budget ($)<input type="number" min="0" step="10" data-k="budget" placeholder="No limit"></label>
       </div>
-      <h3>Favourite retailers</h3>
+      <h3>Favourite brands</h3>
       <div id="retailerChecks" class="chips"></div>
       <div class="plus">
         <b>FitMe Plus</b> <span class="tag">Soon</span>
@@ -142,11 +191,85 @@
     </div>
   </div>
 </section>
+<!-- GAMES -->
+<section id="games" class="tab" hidden>
+  <h2 class="sec">Play, darling ✦</h2>
+  <p class="hint">Two little worlds: dress your muse, then live the rich life and buy the Birkin.</p>
+  <div class="games-grid">
+    <div class="panel game">
+      <h3>✨ Dress-Up Studio</h3>
+      <div class="doll-stage" id="dollStage"></div>
+      <div class="row doll-headrow"><b id="dollTitle">Closet casual</b><span class="tag" id="dollScore">Style 0</span></div>
+      <div class="meter"><i id="dollMeter"></i></div>
+      <div class="doll-brief" id="dollBrief"></div>
+      <div class="row"><button class="ghost" id="dollBriefBtn" type="button">🎯 New brief</button><span class="tag" id="dollStars">⭐ 0 style stars</span></div>
+      <div class="chips" id="dollCats"></div>
+      <div id="dollOpts"></div>
+      <div class="row">
+        <button class="ghost" id="dollRandom" type="button">🎲 Surprise me</button>
+        <button class="ghost" id="dollSave" type="button">📸 Save my look</button>
+      </div>
+    </div>
+    <div class="panel game">
+      <h3>💎 Rich Life Roleplay</h3>
+      <div class="rich-stats">
+        <div><small>Cash</small><b id="richCash">$0</b></div>
+        <div><small>Net worth</small><b id="richNet">$0</b></div>
+        <div><small>Day</small><b id="richDay">1</b></div>
+        <div><small>Followers 📈</small><b id="richFollowers">120</b></div>
+      </div>
+      <div class="row"><span class="tag" id="richStatus">Side-hustle era</span><span class="hint">Mood <span id="richMoodTxt">50</span>/100</span></div>
+      <div class="meter"><i id="richMood"></i></div>
+      <div class="row rich-actions">
+        <button class="ghost" id="richWork" type="button">💼 Work shift</button>
+        <button class="ghost" id="richCollab" type="button">📸 Brand collab</button>
+        <button class="primary w-auto" id="richDayBtn" type="button">⏭️ Next day</button>
+      </div>
+      <div class="row">
+        <span class="hint">Invest:</span>
+        <button class="ghost rich-inv" data-amt="1000" type="button">$1K</button>
+        <button class="ghost rich-inv" data-amt="10000" type="button">$10K</button>
+        <button class="ghost rich-inv" data-amt="50000" type="button">$50K</button>
+      </div>
+      <h4>🛍️ Luxury shopping <span class="hint">(prices jacked up: +12% tax, +3% fees &amp; your $1 profit)</span></h4>
+      <div class="rich-shop" id="richShop"></div>
+      <h4>🏝️ Lifestyle</h4>
+      <div class="rich-shop" id="richLife"></div>
+      <h4>🏪 Tiny local businesses <span class="hint">(little local spots that earn every day)</span></h4>
+      <div class="rich-shop" id="richBizShop"></div>
+      <div id="richBizOffer"></div>
+      <h4>🏪 Your businesses</h4>
+      <div id="richBizOwned" class="rich-assets"><p class="hint">None yet — buy one above, or open your own below! 🏪</p></div>
+      <div class="biz-form">
+        <input id="bizName" type="text" maxlength="28" placeholder="Name your own shop… e.g. Essa's Cupcake Corner" />
+        <select id="bizIcon" aria-label="Shop icon">
+          <option>🧁</option><option>🍩</option><option>🎨</option><option>🛠️</option><option>🌿</option><option>🎸</option><option>🧸</option><option>🫧</option><option>🍓</option><option>☕</option>
+        </select>
+        <select id="bizCash" aria-label="Starting investment">
+          <option value="5000">$5K corner stand</option>
+          <option value="15000" selected>$15K cute shop</option>
+          <option value="50000">$50K café</option>
+          <option value="150000">$150K flagship</option>
+        </select>
+        <button class="primary w-auto" id="richBizAdd" type="button">Open my business 🏪</button>
+      </div>
+      <h4>🎯 Goals <span class="hint">(finish one, claim the cash)</span></h4>
+      <div id="richQuests"></div>
+      <h4>👛 Your collection <span class="hint">(tap Sell to flip it)</span></h4>
+      <div id="richAssets" class="rich-assets"><p class="hint">Nothing yet — go buy that Birkin. 👜</p></div>
+      <h4>📖 Life log</h4>
+      <div id="richLog" class="rich-log"></div>
+      <button class="ghost" id="richReset" type="button">🔄 Start a new life</button>
+    </div>
+  </div>
+</section>
 </main>
-<footer>FitMe may earn a commission when you buy through links to retailers. Prices and availability are set by each retailer; sizes are estimates, so check the retailer's own size guide.</footer>
+<footer>FitMe sells nothing itself: every Shop link opens the brand's own website. Sizes are estimates, so check the brand's size guide.</footer>
 <script src="sizing.js"></script>
 <script src="catalog.js"></script>
 <script src="pose.js"></script>
+<script src="gallery.js"></script>
 <script src="app.js"></script>
+<script src="games.js"></script>
 </body>
 </html>

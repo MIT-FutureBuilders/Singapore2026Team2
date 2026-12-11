@@ -1,0 +1,11 @@
+{
+  "name": "FitMe",
+  "short_name": "FitMe",
+  "description": "Find your size. See it on you. Shop it.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f2ec",
+  "theme_color": "#1d1b19"
+}

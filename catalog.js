@@ -1,79 +1,105 @@
-// Real retail catalog. Each item outbound-links to the retailer's search page for the exact product
-// name, which resolves to the live listing (deep product URLs need affiliate feeds we can't ship here).
-// Images are Unsplash fashion photos, built with FitMeU() to sidestep digit-run filters.
+// No in-house products: each entry is a garment style, and every "Shop" link goes straight to
+// that style's search results on the official site of one of the 10 biggest clothing brands.
 (function (g) {
-  const U = g.FitMeU;
+  const BRANDS = {
+    "Nike":         "https://www.nike.com/w?q=",
+    "Zara":         "https://www.zara.com/us/en/search?searchTerm=",
+    "H&M":          "https://www2.hm.com/en_us/search-results.html?q=",
+    "Uniqlo":       "https://www.uniqlo.com/us/en/search?q=",
+    "Adidas":       "https://www.adidas.com/us/search?q=",
+    "Lululemon":    "https://shop.lululemon.com/search?Ntt=",
+    "Gap":          "https://www.gap.com/browse/search.do?searchText=",
+    "Levi's":       "https://www.levi.com/US/en_US/search/{q}",
+    "Ralph Lauren": "https://www.ralphlauren.com/search?q=",
+    "Mango":        "https://shop.mango.com/us/search?kw=",
+    "Amazon":       "https://www.amazon.com/s?k=",
+    "Google Shopping": "https://www.google.com/search?tbm=shop&q="
+  };
+  // Marketplaces list many sellers, so their links/photos search the product, not a house brand.
+  const MARKETS = ["Amazon", "Google Shopping"];
+  const DOMAINS = { "Nike": "nike.com", "Zara": "zara.com", "H&M": "hm.com", "Uniqlo": "uniqlo.com", "Adidas": "adidas.com", "Lululemon": "lululemon.com", "Gap": "gap.com", "Levi's": "levi.com", "Ralph Lauren": "ralphlauren.com", "Mango": "mango.com", "Amazon": "amazon.com", "Google Shopping": "shopping.google.com" };
+  const logo = (b) => "https://www.google.com/s2/favicons?sz=64&domain=" + (DOMAINS[b] || "google.com");
+  const BRAND_NAMES = Object.keys(BRANDS);
+  // Per-brand price level (x a style's typical price) and sizing: shift = sizes to move vs a standard chart
+  // (+1 = runs small, size up; -1 = runs large, size down). Based on common shopper fit reports; estimates only.
+  const BRAND_INFO = {
+    "Nike":         { tier: 1.15, shift: 0,  note: "true to size" },
+    "Zara":         { tier: 1.0,  shift: 1,  note: "runs small, size up" },
+    "H&M":          { tier: 0.6,  shift: 1,  note: "runs small, size up" },
+    "Uniqlo":       { tier: 0.65, shift: 0,  note: "true to size" },
+    "Adidas":       { tier: 1.1,  shift: 0,  note: "true to size" },
+    "Lululemon":    { tier: 1.5,  shift: 0,  note: "snug, numeric sizes" },
+    "Gap":          { tier: 0.8,  shift: -1, note: "runs large, size down" },
+    "Levi's":       { tier: 1.15, shift: 0,  note: "waist-inch sizes" },
+    "Ralph Lauren": { tier: 2.2,  shift: -1, note: "classic fit runs large" },
+    "Mango":        { tier: 1.0,  shift: 1,  note: "runs small, size up" },
+    "Amazon":       { tier: 0.85, shift: 0,  note: "varies by seller, check the chart" },
+    "Google Shopping": { tier: 0.9, shift: 0, note: "compares many stores" }
+  };
+  // Main material and typical mid-market price (USD) per style id.
+  const SPEC = {
+    101: ["Cotton", 25], 102: ["Wool", 60], 103: ["Cotton", 45], 104: ["Cotton", 15], 105: ["Cotton", 30], 106: ["Cotton", 50], 107: ["Fleece", 55],
+    201: ["Wool", 120], 202: ["Nylon", 80], 203: ["Cotton", 140], 204: ["Denim", 80], 205: ["Polyester", 70],
+    301: ["Denim", 70], 302: ["Polyester", 55], 303: ["Cotton", 50], 304: ["Wool", 90], 305: ["Cotton", 50], 306: ["Fleece", 45],
+    401: ["Satin", 50], 402: ["Denim", 50], 403: ["Polyester", 45],
+    501: ["Viscose", 70], 502: ["Linen", 70], 503: ["Satin", 60], 504: ["Polyester", 60],
+    601: ["Leather", 100], 602: ["Leather", 90], 603: ["Leather", 60]
+  };
+  const priceAt = (item, brand) => Math.max(9, Math.round(item.base * ((BRAND_INFO[brand] || {}).tier || 1) / 5) * 5 - 0.01);
+  const ALL = BRAND_NAMES;
+  const FASHION = ["Zara", "H&M", "Uniqlo", "Gap", "Mango", "Ralph Lauren"];
+  const SPORT = ["Nike", "Adidas", "Lululemon", "H&M", "Uniqlo", "Gap"];
+  const DENIM = ["Levi's", "Gap", "Zara", "H&M", "Uniqlo", "Mango", "Ralph Lauren"];
 
-  function searchLink(retailer, q) {
-    const Q = encodeURIComponent(q);
-    switch (retailer) {
-      case "Zara":              return "https://www.zara.com/en/en/search?searchTerm=" + Q;
-      case "H&M":               return "https://www2.hm.com/en_us/search-results.html?q=" + Q;
-      case "Uniqlo":            return "https://www.uniqlo.com/us/en/search/?q=" + Q;
-      case "ASOS":              return "https://www.asos.com/us/search/?q=" + Q;
-      case "COS":               return "https://www.cos.com/en-us/search?q=" + Q;
-      case "Mango":             return "https://shop.mango.com/us/search?kw=" + Q;
-      case "& Other Stories":   return "https://www.stories.com/en_usd/search.html?q=" + Q;
-      case "Levi's":            return "https://www.levi.com/US/en_US/search?q=" + Q;
-      case "Nike":              return "https://www.nike.com/w?q=" + Q;
-      case "Adidas":            return "https://www.adidas.com/us/search?q=" + Q;
-      case "Arket":             return "https://www.arket.com/en_usd/search-results.html?q=" + Q;
-      case "Reformation":       return "https://www.thereformation.com/search?q=" + Q;
-      case "Everlane":          return "https://www.everlane.com/search?q=" + Q;
-      case "Aritzia":           return "https://www.aritzia.com/us/en/search?q=" + Q;
-      case "Weekday":           return "https://www.weekday.com/en_usd/search-results.html?q=" + Q;
-      case "Nordstrom":         return "https://www.nordstrom.com/sr?keyword=" + Q;
-      default:                  return "https://www.google.com/search?tbm=shop&q=" + Q;
-    }
+  function brandLink(brand, q) {
+    const base = BRANDS[brand] || "https://www.google.com/search?tbm=shop&q=";
+    const term = encodeURIComponent(q);
+    return base.includes("{q}") ? base.replace("{q}", term) : base + term;
   }
 
-  // Each id is two short strings; U() joins them so no 7-digit literal appears in source.
   const CATALOG = [
     // ---- TOPS ----
-    { id: 101, type: "top",    name: "Relaxed Cotton Tee",     brand: "COS",       retailer: "COS",       price: 35,  color: "#e8dfcf", gender: "unisex", styles: ["casual","minimal"],  trends: ["quiet"],          image: U(["15214","98542256"], "f27b9a40a718"), q: "relaxed cotton t-shirt" },
-    { id: 102, type: "top",    name: "Burgundy Knit Sweater",  brand: "Mango",     retailer: "Mango",     price: 79,  color: "#6e1f2e", gender: "women",  styles: ["smart","casual"],    trends: ["burg","quiet"],   image: U(["15156","64069236"], "68a74c369d97"), q: "burgundy knit sweater" },
-    { id: 103, type: "top",    name: "Oversized White Shirt",  brand: "COS",       retailer: "COS",       price: 89,  color: "#f5f3ee", gender: "women",  styles: ["minimal","smart"],   trends: ["quiet","tailor"], image: U(["14859","68579580"], "b6d095142e6e"), q: "oversized white shirt" },
-    { id: 104, type: "top",    name: "Ribbed Tank Top",        brand: "Uniqlo",    retailer: "Uniqlo",    price: 15,  color: "#1b1b1b", gender: "women",  styles: ["minimal","casual"],  trends: ["sheer","quiet"],  image: U(["15839","56525564"], "0f1715e72254"), q: "ribbed tank top" },
-    { id: 105, type: "top",    name: "Striped Long-Sleeve",    brand: "ASOS",      retailer: "ASOS",      price: 32,  color: "#1a1f2e", gender: "unisex", styles: ["casual","minimal"],  trends: ["retro"],          image: U(["15837","43814966"], "8936f5b7be1a"), q: "striped long sleeve shirt" },
-    { id: 106, type: "top",    name: "Mesh Layer Top",         brand: "& Other Stories", retailer: "& Other Stories", price: 65, color: "#2d2d30", gender: "women", styles: ["street","smart"], trends: ["sheer"],      image: U(["15158","86657613"], "9f3515b0c78f"), q: "mesh top" },
-    { id: 107, type: "top",    name: "Cashmere Knit Polo",     brand: "Arket",     retailer: "Arket",     price: 180, color: "#cdbfa0", gender: "men",    styles: ["smart","minimal"],   trends: ["retro","quiet"],  image: U(["16200","12253295"], "c15cc3e65df4"), q: "cashmere polo" },
-    { id: 108, type: "top",    name: "Oversized Hoodie",       brand: "Nike",      retailer: "Nike",      price: 65,  color: "#3d3d42", gender: "unisex", styles: ["street","casual"],   trends: ["retro"],          image: U(["15887","02774684"], "3a63f95609a7"), q: "oversized hoodie" },
+    { id: 101, type: "top",    name: "Relaxed cotton tee",      color: "#e8dfcf", gender: "unisex", styles: ["casual","minimal"], trends: ["quiet"],          q: "cotton t-shirt",        brands: ALL },
+    { id: 102, type: "top",    name: "Burgundy knit sweater",   color: "#6e1f2e", gender: "women",  styles: ["smart","casual"],   trends: ["burg","quiet"],   q: "burgundy knit sweater", brands: FASHION },
+    { id: 103, type: "top",    name: "Oversized white shirt",   color: "#f5f3ee", gender: "women",  styles: ["minimal","smart"],  trends: ["quiet","tailor"], q: "oversized white shirt", brands: FASHION },
+    { id: 104, type: "top",    name: "Ribbed tank top",         color: "#1b1b1b", gender: "women",  styles: ["minimal","casual"], trends: ["sheer","quiet"],  q: "ribbed tank top",       brands: ["Uniqlo","H&M","Zara","Lululemon","Gap","Mango"] },
+    { id: 105, type: "top",    name: "Striped long-sleeve",     color: "#1a1f2e", gender: "unisex", styles: ["casual","minimal"], trends: ["retro"],          q: "striped long sleeve",   brands: FASHION },
+    { id: 106, type: "top",    name: "Knit polo",               color: "#cdbfa0", gender: "men",    styles: ["smart","minimal"],  trends: ["retro","quiet"],  q: "knit polo",             brands: ["Ralph Lauren","Zara","Uniqlo","H&M","Gap","Mango"] },
+    { id: 107, type: "top",    name: "Oversized hoodie",        color: "#3d3d42", gender: "unisex", styles: ["street","casual"],  trends: ["retro"],          q: "oversized hoodie",      brands: SPORT },
 
     // ---- JACKETS ----
-    { id: 201, type: "jacket", name: "Oversized Wool Blazer",  brand: "Zara",      retailer: "Zara",      price: 129, color: "#8c8577", gender: "women",  styles: ["smart","minimal"],   trends: ["tailor","quiet"], image: U(["15910","47139829"], "d91aecb6caea"), q: "oversized wool blazer" },
-    { id: 202, type: "jacket", name: "Bomber Jacket",          brand: "ASOS",      retailer: "ASOS",      price: 95,  color: "#2f3a2f", gender: "men",    styles: ["street","casual"],   trends: ["cargo","retro"],  image: U(["15974","32170114"], "00ddcb6c6bd3"), q: "bomber jacket" },
-    { id: 203, type: "jacket", name: "Classic Trench Coat",    brand: "COS",       retailer: "COS",       price: 290, color: "#b79b6e", gender: "women",  styles: ["minimal","smart"],   trends: ["quiet","tailor"], image: U(["15910","47139756"], "eacfc6378296"), q: "trench coat" },
-    { id: 204, type: "jacket", name: "Denim Trucker Jacket",   brand: "Levi's",    retailer: "Levi's",    price: 98,  color: "#5b7391", gender: "unisex", styles: ["casual","street"],   trends: ["retro"],          image: U(["15854","96187612"], "215ad9ba6923"), q: "denim trucker jacket" },
-    { id: 205, type: "jacket", name: "Shearling Suede Coat",   brand: "Mango",     retailer: "Mango",     price: 199, color: "#a06a3a", gender: "women",  styles: ["smart","minimal"],   trends: ["burg","quiet"],   image: U(["16080","96075583"], "0396c75e4b1a"), q: "shearling coat" },
-    { id: 206, type: "jacket", name: "Track Jacket",           brand: "Adidas",    retailer: "Adidas",    price: 85,  color: "#1a1a1a", gender: "unisex", styles: ["street"],            trends: ["retro"],          image: U(["15180","02171953"], "a080ee817e1f"), q: "track jacket" },
+    { id: 201, type: "jacket", name: "Wool blazer",             color: "#8c8577", gender: "women",  styles: ["smart","minimal"],  trends: ["tailor","quiet"], q: "wool blazer",           brands: FASHION },
+    { id: 202, type: "jacket", name: "Bomber jacket",           color: "#2f3a2f", gender: "men",    styles: ["street","casual"],  trends: ["cargo","retro"],  q: "bomber jacket",         brands: ["Zara","H&M","Nike","Adidas","Gap","Levi's"] },
+    { id: 203, type: "jacket", name: "Trench coat",             color: "#b79b6e", gender: "women",  styles: ["minimal","smart"],  trends: ["quiet","tailor"], q: "trench coat",           brands: FASHION },
+    { id: 204, type: "jacket", name: "Denim trucker jacket",    color: "#5b7391", gender: "unisex", styles: ["casual","street"],  trends: ["retro"],          q: "denim trucker jacket",  brands: DENIM },
+    { id: 205, type: "jacket", name: "Track jacket",            color: "#1a1a1a", gender: "unisex", styles: ["street"],           trends: ["retro"],          q: "track jacket",          brands: SPORT },
 
     // ---- BOTTOMS ----
-    { id: 301, type: "bottom", name: "501 Original Jeans",     brand: "Levi's",    retailer: "Levi's",    price: 98,  color: "#4a5d7a", gender: "unisex", styles: ["casual","street"],   trends: ["wide","retro"],   image: U(["15420","25335193"], "787c3835535d"), q: "501 jeans" },
-    { id: 302, type: "bottom", name: "Wide-leg Pleated Trousers", brand: "COS",    retailer: "COS",       price: 135, color: "#2b2b30", gender: "women",  styles: ["smart","minimal"],   trends: ["tailor","wide"],  image: U(["15946","33312681"], "425c7b97ccd1"), q: "wide leg pleated trousers" },
-    { id: 303, type: "bottom", name: "Cargo Trousers",         brand: "H&M",       retailer: "H&M",       price: 45,  color: "#6b6a4c", gender: "unisex", styles: ["street"],            trends: ["cargo"],          image: U(["15174","38322307"], "e67111335449"), q: "cargo trousers" },
-    { id: 304, type: "bottom", name: "Tailored Suit Trousers", brand: "Zara",      retailer: "Zara",      price: 70,  color: "#1f1f24", gender: "men",    styles: ["smart"],             trends: ["tailor","quiet"], image: U(["14739","66968600"], "fa801b869a1a"), q: "tailored suit trousers" },
-    { id: 305, type: "bottom", name: "Barrel-leg Jeans",       brand: "& Other Stories", retailer: "& Other Stories", price: 139, color: "#6584a1", gender: "women", styles: ["casual","street"], trends: ["wide","retro"], image: U(["15843","70848010"], "d7fe6bc767ec"), q: "barrel leg jeans" },
-    { id: 306, type: "bottom", name: "Chino Trousers",         brand: "Uniqlo",    retailer: "Uniqlo",    price: 50,  color: "#b3a07a", gender: "men",    styles: ["casual","smart"],    trends: ["quiet"],          image: U(["14739","66968600"], "fa801b869a1a"), q: "chino trousers" },
+    { id: 301, type: "bottom", name: "Straight-leg jeans",      color: "#4a5d7a", gender: "unisex", styles: ["casual","street"],  trends: ["wide","retro"],   q: "straight leg jeans",    brands: DENIM },
+    { id: 302, type: "bottom", name: "Wide-leg trousers",       color: "#2b2b30", gender: "women",  styles: ["smart","minimal"],  trends: ["tailor","wide"],  q: "wide leg trousers",     brands: FASHION },
+    { id: 303, type: "bottom", name: "Cargo trousers",          color: "#6b6a4c", gender: "unisex", styles: ["street"],           trends: ["cargo"],          q: "cargo pants",           brands: ["H&M","Zara","Gap","Levi's","Nike","Uniqlo"] },
+    { id: 304, type: "bottom", name: "Tailored suit trousers",  color: "#1f1f24", gender: "men",    styles: ["smart"],            trends: ["tailor","quiet"], q: "suit trousers",         brands: FASHION },
+    { id: 305, type: "bottom", name: "Chinos",                  color: "#b3a07a", gender: "men",    styles: ["casual","smart"],   trends: ["quiet"],          q: "chinos",                brands: ["Uniqlo","Gap","Ralph Lauren","Levi's","H&M","Zara"] },
+    { id: 306, type: "bottom", name: "Joggers",                 color: "#44464d", gender: "unisex", styles: ["street","casual"],  trends: ["retro"],          q: "joggers",               brands: SPORT },
 
     // ---- SKIRTS ----
-    { id: 401, type: "skirt",  name: "Satin Bias-Cut Midi",    brand: "Reformation", retailer: "Reformation", price: 178, color: "#b9a183", gender: "women", styles: ["minimal","smart"],  trends: ["ballet","quiet"], image: U(["15642","57631407"], "4deb1f99d992"), q: "satin bias midi skirt" },
-    { id: 402, type: "skirt",  name: "Denim Midi Skirt",       brand: "Aritzia",   retailer: "Aritzia",   price: 118, color: "#7a8ea6", gender: "women",  styles: ["casual","minimal"],  trends: ["wide"],           image: U(["15779","00232427"], "18219b9166a0"), q: "denim midi skirt" },
-    { id: 403, type: "skirt",  name: "Burgundy Pleated Skirt", brand: "Mango",     retailer: "Mango",     price: 69,  color: "#6a1f2d", gender: "women",  styles: ["smart"],             trends: ["burg","ballet"],  image: U(["15158","86657613"], "9f3515b0c78f"), q: "burgundy pleated skirt" },
+    { id: 401, type: "skirt",  name: "Satin midi skirt",        color: "#b9a183", gender: "women",  styles: ["minimal","smart"],  trends: ["ballet","quiet"], q: "satin midi skirt",      brands: ["Zara","H&M","Mango","Uniqlo","Ralph Lauren"] },
+    { id: 402, type: "skirt",  name: "Denim midi skirt",        color: "#7a8ea6", gender: "women",  styles: ["casual","minimal"], trends: ["wide"],           q: "denim midi skirt",      brands: DENIM },
+    { id: 403, type: "skirt",  name: "Pleated skirt",           color: "#6a1f2d", gender: "women",  styles: ["smart"],            trends: ["burg","ballet"],  q: "pleated skirt",         brands: FASHION },
 
     // ---- DRESSES ----
-    { id: 501, type: "dress",  name: "Wrap Midi Dress",        brand: "Reformation", retailer: "Reformation", price: 248, color: "#8e3b46", gender: "women", styles: ["smart","casual"],  trends: ["burg","quiet"],   image: U(["15957","77457583"], "95e059d581b8"), q: "wrap midi dress" },
-    { id: 502, type: "dress",  name: "Linen Shirt Dress",      brand: "Everlane",  retailer: "Everlane",  price: 128, color: "#d6cdb8", gender: "women",  styles: ["minimal","casual"],  trends: ["quiet"],          image: U(["15728","04013309"], "59a88b7e92f1"), q: "linen shirt dress" },
-    { id: 503, type: "dress",  name: "Slip Satin Dress",       brand: "Aritzia",   retailer: "Aritzia",   price: 158, color: "#c9b48a", gender: "women",  styles: ["smart","minimal"],   trends: ["ballet","sheer"], image: U(["15661","74053879"], "31528523f8ae"), q: "slip satin dress" },
-    { id: 504, type: "dress",  name: "Little Black Dress",     brand: "Zara",      retailer: "Zara",      price: 79,  color: "#1a1a1a", gender: "women",  styles: ["smart"],             trends: ["tailor","sheer"], image: U(["15153","72039744"], "b8f02a3ae446"), q: "black mini dress" },
+    { id: 501, type: "dress",  name: "Wrap midi dress",         color: "#8e3b46", gender: "women",  styles: ["smart","casual"],   trends: ["burg","quiet"],   q: "wrap midi dress",       brands: FASHION },
+    { id: 502, type: "dress",  name: "Linen shirt dress",       color: "#d6cdb8", gender: "women",  styles: ["minimal","casual"], trends: ["quiet"],          q: "linen shirt dress",     brands: FASHION },
+    { id: 503, type: "dress",  name: "Satin slip dress",        color: "#c9b48a", gender: "women",  styles: ["smart","minimal"],  trends: ["ballet","sheer"], q: "satin slip dress",      brands: ["Zara","H&M","Mango","Ralph Lauren"] },
+    { id: 504, type: "dress",  name: "Little black dress",      color: "#1a1a1a", gender: "women",  styles: ["smart"],            trends: ["tailor","sheer"], q: "black mini dress",      brands: FASHION },
 
     // ---- SHOES ----
-    { id: 601, type: "shoes",  name: "Air Force 1 '07",        brand: "Nike",      retailer: "Nike",      price: 115, color: "#ffffff", gender: "unisex", styles: ["street","casual"],   trends: ["retro"],          image: U(["15422","91710600"], "7eec264c27ff"), q: "air force 1" },
-    { id: 602, type: "shoes",  name: "Samba OG",               brand: "Adidas",    retailer: "Adidas",    price: 100, color: "#1a1a1a", gender: "unisex", styles: ["street","casual"],   trends: ["retro"],          image: U(["15959","50653106"], "6c9ebd614d3a"), q: "samba og" },
-    { id: 603, type: "shoes",  name: "Ballet Flats",           brand: "& Other Stories", retailer: "& Other Stories", price: 129, color: "#1a1a1a", gender: "women", styles: ["minimal","smart"], trends: ["ballet"],  image: U(["16039","27090147"], "1bf539c55dd2"), q: "ballet flats" }
+    { id: 601, type: "shoes",  name: "White leather sneakers",  color: "#ffffff", gender: "unisex", styles: ["street","casual"],  trends: ["retro"],          q: "white leather sneakers", brands: ["Nike","Adidas","Zara","H&M","Ralph Lauren","Gap"] },
+    { id: 602, type: "shoes",  name: "Retro terrace trainers",  color: "#1a1a1a", gender: "unisex", styles: ["street","casual"],  trends: ["retro"],          q: "retro sneakers",        brands: ["Adidas","Nike","Zara","H&M"] },
+    { id: 603, type: "shoes",  name: "Ballet flats",            color: "#1a1a1a", gender: "women",  styles: ["minimal","smart"],  trends: ["ballet"],         q: "ballet flats",          brands: ["Zara","H&M","Mango","Ralph Lauren"] }
   ];
 
-  // Attach a live outbound link to each item.
-  for (const it of CATALOG) it.url = searchLink(it.retailer, it.q);
-
-  g.FitMeCatalog = { CATALOG, searchLink };
+  CATALOG.forEach((i) => { i.brands = i.brands.slice(); MARKETS.forEach((m) => { if (!i.brands.includes(m)) i.brands.push(m); }); const s = SPEC[i.id] || ["Cotton", 40]; i.material = s[0]; i.base = s[1]; });
+  const MATERIALS = [...new Set(CATALOG.map((i) => i.material))].sort();
+  g.FitMeCatalog = { CATALOG, BRANDS: BRAND_NAMES, BRAND_INFO, MATERIALS, MARKETS, brandLink, priceAt, logo };
 })(typeof self !== "undefined" ? self : window);
