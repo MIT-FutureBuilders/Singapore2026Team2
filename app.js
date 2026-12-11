@@ -38,7 +38,7 @@ const SHAPES = {
 };
 function fallbackSVG(item) {
   // Plain neutral placeholder only (no drawn artwork) until a real product photo loads.
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 133"><rect width="100" height="133" fill="#ece7df"/></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 133"><rect width="100" height="133" fill="#f4f1ea"/></svg>`;
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
 // Images that fail to load fall back to a plain blank tile (error events don't bubble, so capture).
@@ -104,7 +104,7 @@ function spots(item) {
   return `<div class="spots">` + lookFor(item).map((i, k) => {
     const key = item.id + ":" + i.id;
     const [x, y] = SPOT_POS[i.type] || [50, 50];
-    return `<button class="spot ${k ? "" : "main"}" data-add="${i.id}" data-base="${key}" data-spot="${key}" data-type="${i.type}" data-color="${i.color}" title="Click to add · drag to move onto the clothes" style="left:${x}%;top:${y}%;background:${i.color}" aria-label="Add ${i.name} to basket"><span>${i.name} · 🛒+</span></button>`;
+    return `<button class="spot ${k ? "" : "main"}" data-add="${i.id}" data-base="${key}" data-spot="${key}" data-type="${i.type}" data-color="${i.color}" title="Click to add · drag to move onto the clothes" style="left:${x}%;top:${y}%;background:${i.color}" aria-label="Add ${i.name} to basket"><span>${i.name} +</span></button>`;
   }).join("") + `</div>`;
 }
 function card(item) {
@@ -117,7 +117,7 @@ function card(item) {
       <button class="g-zoom" data-zoom aria-label="Zoom photo" title="Zoom">⤢</button>
       <button class="heart ${fav ? "on" : ""}" data-fav="${item.id}" aria-label="Save">${fav ? "♥" : "♡"}</button></div>
     <div class="body"><div class="info">${cardInfo(item)}</div>
-      <div class="acts">${item.type !== "shoes" ? `<button class="try" data-try="${item.id}">Try on</button>` : ""}<a class="buy" href="${brandLink(brandFor(item), item.q)}" target="_blank" rel="noopener">${brandFor(item)} ↗</a><button class="bask" data-add="${item.id}" title="Add to basket" aria-label="Add to basket">🛒+</button><select class="bsel" data-brandsel="${item.id}" aria-label="Filter photos by brand"><option value="">All brands</option>${item.brands.map((b) => `<option ${cardBrand[item.id] === b ? "selected" : ""}>${b}</option>`).join("")}</select></div>
+      <div class="acts">${item.type !== "shoes" ? `<button class="try" data-try="${item.id}">Try on</button>` : ""}<a class="buy" href="${brandLink(brandFor(item), item.q)}" target="_blank" rel="noopener">${brandFor(item)} ↗</a><button class="bask" data-add="${item.id}" title="Add to basket" aria-label="Add to basket">Add</button><select class="bsel" data-brandsel="${item.id}" aria-label="Filter photos by brand"><option value="">All brands</option>${item.brands.map((b) => `<option ${cardBrand[item.id] === b ? "selected" : ""}>${b}</option>`).join("")}</select></div>
     </div></div>`;
 }
 
@@ -328,7 +328,7 @@ document.addEventListener("click", (e) => {
 }, true);
 
 function renderShopBy() {
-  $("storeList").innerHTML = BRANDS.map((b) => `<button class="store" data-store="${b}"><img src="${FitMeCatalog.logo(b)}" alt="" width="20" height="20" loading="lazy">${b}</button>`).join("");
+  $("storeList").innerHTML = BRANDS.map((b) => `<button class="store" data-store="${b}"><img src="${FitMeCatalog.logo(b)}" alt="" width="20" height="20" loading="lazy" onerror="this.remove()">${b}</button>`).join("");
 }
 
 /* ---------- shop ---------- */
@@ -352,8 +352,10 @@ function renderShop() {
 }
 
 /* ---------- try-on ---------- */
-const cv = $("cv"), ctx = cv.getContext("2d");
+const cv = $("cv"), ctx = cv ? cv.getContext("2d") : null;
+if (cv) cv.style.display = "none"; // no 2D view: a photo now builds a 3D body model instead
 let current = null, photoImg = null, photoPose = null, off = { x: 0, y: 0 };
+let garmentImg = null, garmentItemId = null, garmentCut = null; // selected item's real photo, composited onto the pose (garmentCut = background removed)
 function modelPose() {
   const b = profile.bust || 90, h = profile.hips || 98;
   return { detected: true, shoulder: { x: .5, y: .22 }, hip: { x: .5, y: .52 }, waist: { x: .5, y: .4 }, shoulderWidth: .26 * Math.pow(b / 90, .8), hipWidth: .2 * Math.pow(h / 98, .8), torsoLength: .3, ankle: { x: .5, y: .97 }, head: { x: .5, y: .08 } };
@@ -375,54 +377,266 @@ function drawModel(P, W, H) {
   ctx.fillRect(cx - sw / 2 - 16, P.shoulder.y * H, 14, H * .3);
   ctx.fillRect(cx + sw / 2 + 2, P.shoulder.y * H, 14, H * .3);
 }
+let manualSize = false; // true once the user picks a clothing size themselves
 function sizeFactor() {
   const C = chart(), r = current && recFor(current);
   if (!r) return 1;
   const d = C.findIndex((x) => x.s === $("sizeSel").value) - C.findIndex((x) => x.s === r.size);
   return 1 + d * 0.07;
 }
+// Landmarks in normalized photo coords, with left/right derived from centre+widths
+// when the detector only returned centres (measured model / fallback template).
+function garmentLandmarks(P) {
+  const c = P.shoulder || { x: .5, y: .22 }, h = P.hip || { x: c.x, y: .52 };
+  const sw = P.shoulderWidth || .26, hw = P.hipWidth || .2;
+  // Use a real landmark only when the detector actually saw it: MediaPipe
+  // reports a visibility property per point, and a low/occluded point placed
+  // by guesswork would drag the garment off the body. Below threshold we fall
+  // back to the derived position (or null for elbows/knees, which the
+  // garment builder synthesises along the limb instead).
+  const seen = (p) => p && p.x != null && p.y != null && (p.visibility == null || p.visibility >= .35);
+  const vis = (p, fb) => seen(p) ? p : fb;
+  const sL = vis(P.shoulderL, { x: c.x - sw / 2, y: c.y }), sR = vis(P.shoulderR, { x: c.x + sw / 2, y: c.y });
+  let hL = vis(P.hipL, { x: h.x - hw / 2, y: h.y }), hR = vis(P.hipR, { x: h.x + hw / 2, y: h.y });
+  // Hip landmarks hide under shirt hems and are often squeezed toward the
+  // centre even with high visibility — which collapses trousers into a
+  // sliver. Hips are never under ~half the shoulder width in a frontal shot
+  // (and the shoulders narrow too in profile), so floor the hip width.
+  const hipCx = (hL.x + hR.x) / 2, minHalf = Math.abs(sR.x - sL.x) * .24;
+  if (Math.abs(hR.x - hL.x) / 2 < minHalf) { hL = { x: hipCx - minHalf, y: hL.y }; hR = { x: hipCx + minHalf, y: hR.y }; }
+  return {
+    sL, sR, hL, hR,
+    eL: vis(P.elbowL, null), eR: vis(P.elbowR, null), wL: vis(P.wristL, null), wR: vis(P.wristR, null),
+    kL: vis(P.kneeL, null), kR: vis(P.kneeR, null),
+    aL: vis(P.ankleL, null), aR: vis(P.ankleR, null),
+    head: P.head || { x: c.x, y: Math.max(0, c.y - .15) },
+    ankle: P.ankle || { x: h.x, y: .97 }, waist: P.waist || null, cx: c.x
+  };
+}
+// AI fit: the garment is not a pre-drawn box. Its outline is built from the detected
+// shoulder / elbow / wrist / hip / ankle landmarks, then widened or narrowed by
+// (a) your bust-waist-hip measurements, (b) the size you picked vs your recommended
+// size (sizeFactor), and (c) slim/regular/loose preference. Pick a bigger size and
+// the shirt genuinely gets roomier on your body; pick a smaller one and it pulls in.
 function drawGarment(P, W, H) {
-  const sh = SHAPES[current.type], f = sizeFactor() * $("scale").value / 100;
-  let sx, sy, top, cx;
-  const t = current.type;
-  if (t === "top" || t === "jacket") {
-    sx = P.shoulderWidth * W * 1.15 / sh.sw * f;
-    top = (P.shoulder.y - .015) * H;
-    const bottom = (P.hip.y + (t === "jacket" ? .12 : .06)) * H;
-    sy = (bottom - top) / (sh.botY - sh.topY);
-    cx = P.shoulder.x * W;
-  } else if (t === "dress") {
-    sx = P.shoulderWidth * W * 1.1 / sh.sw * f;
-    top = (P.shoulder.y - .015) * H;
-    sy = ((P.hip.y + (P.ankle.y - P.hip.y) * .55) * H - top) / (sh.botY - sh.topY);
-    cx = P.shoulder.x * W;
-  } else if (t === "bottom") {
-    sx = P.hipWidth * W * 1.35 / sh.sw * f;
-    top = P.waist.y * H;
-    sy = (P.ankle.y * H - top) / (sh.botY - sh.topY);
-    cx = P.hip.x * W;
-  } else {
-    sx = P.hipWidth * W * 1.3 / sh.sw * f;
-    top = P.waist.y * H;
-    sy = ((P.hip.y + (P.ankle.y - P.hip.y) * .5) * H - top) / (sh.botY - sh.topY);
-    cx = P.hip.x * W;
+  const L = garmentLandmarks(P), t = current.type;
+  let f = sizeFactor() * $("scale").value / 100;
+  if (profile.fit === "slim") f *= .96; else if (profile.fit === "loose") f *= 1.07;
+  const cx = L.cx * W;
+  const pt = (p) => ({ x: p.x * W, y: p.y * H });
+  const mix = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+  const widen = (p, k) => ({ x: cx + (p.x - cx) * k, y: p.y }); // p already in px
+  const waistR = hasBody() && profile.bust ? Math.max(.6, Math.min(.95, profile.waist / profile.bust)) : .78;
+  const hipR = hasBody() && profile.bust ? Math.max(.8, Math.min(1.2, profile.hips / profile.bust)) : .95;
+  const sL = pt(L.sL), sR = pt(L.sR), hL = pt(L.hL), hR = pt(L.hR);
+  const waistL = widen(mix(sL, hL, .48), waistR * f), waistRr = widen(mix(sR, hR, .48), waistR * f);
+  const hipLw = widen(hL, Math.max(.9, hipR) * f), hipRw = widen(hR, Math.max(.9, hipR) * f);
+  const neckY = Math.min(sL.y, sR.y) - H * .018;
+  const path = new Path2D();
+  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  const reg = (p) => { if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y; return p; };
+  const M = (p) => { p = reg(p); path.moveTo(p.x, p.y); return p; };
+  const Ln = (p) => { p = reg(p); path.lineTo(p.x, p.y); return p; };
+  const sleeveEnd = (s, e, w) => {
+    if (!e) return { x: s.x + (s.x < cx ? -W * .055 : W * .055) * f, y: s.y + H * .13 };
+    e = pt(e);
+    if (t === "jacket" && w) { const wr = pt(w); return mix(e, wr, .55); }
+    return mix(s, e, t === "jacket" ? .8 : .52); // tee = short sleeve, jacket = long
+  };
+  let hemL, hemR, collar = true, beltL = null, beltR = null;
+  if (t === "top" || t === "jacket" || t === "dress") {
+    const sLl = widen(sL, f), sRr = widen(sR, f);
+    // Tops/jackets end AT the hips — legs are only ever covered by pants.
+    const drop = t === "jacket" ? H * .045 : t === "dress" ? 0 : H * .015;
+    if (t === "dress") {
+      const hemY = mix(hL, L.aL ? pt(L.aL) : pt(L.ankle), .34).y; // stops above the knee, legs stay visible below
+      hemL = { x: cx - (hipRw.x - cx) * 1.25 * f, y: hemY }; hemR = { x: cx + (hipRw.x - cx) * 1.25 * f, y: hemY };
+    } else { hemL = { x: hipLw.x, y: hL.y + drop }; hemR = { x: hipRw.x, y: hR.y + drop }; }
+    const eL2 = sleeveEnd(sL, L.eL, L.wL), eR2 = sleeveEnd(sR, L.eR, L.wR);
+    const pitL = mix(sLl, waistL, .3), pitR = mix(sRr, waistRr, .3);
+    M({ x: cx - W * .055 * f, y: neckY });
+    Ln(sLl); Ln(eL2); Ln({ x: eL2.x + (pitL.x - eL2.x) * .6, y: eL2.y + H * .02 }); Ln(pitL);
+    if (t === "dress") { Ln(waistL); Ln({ x: cx - (hipLw.x - cx) * 1.1, y: mix(waistL, hemL, .55).y }); }
+    else { Ln(mix(waistL, hemL, .6)); }
+    Ln(hemL); Ln(hemR);
+    if (t === "dress") { Ln({ x: cx + (hipRw.x - cx) * 1.1, y: mix(waistRr, hemR, .55).y }); Ln(waistRr); }
+    else { Ln(mix(waistRr, hemR, .6)); }
+    Ln(pitR); Ln({ x: eR2.x + (pitR.x - eR2.x) * .6, y: eR2.y + H * .02 }); Ln(eR2); Ln(sRr);
+    Ln({ x: cx + W * .055 * f, y: neckY });
+    path.quadraticCurveTo(cx, neckY + H * .045, cx - W * .055 * f, neckY); // scoop neckline
+    path.closePath();
+  } else { // bottom / skirt: waistband at the waist, each leg follows its own hip -> knee -> ankle
+    collar = false;
+    beltL = widen(mix(sL, hL, .5), waistR * f); beltR = widen(mix(sR, hR, .5), waistR * f);
+    const aL = L.aL ? pt(L.aL) : { x: hipLw.x, y: pt(L.ankle).y }, aR = L.aR ? pt(L.aR) : { x: hipRw.x, y: pt(L.ankle).y };
+    if (t === "skirt") {
+      const hemY = mix(hL, aL, .30).y; // above the knee — never paints down the legs like pants
+      hemL = { x: cx - (hipRw.x - cx) * 1.3 * f, y: hemY }; hemR = { x: cx + (hipRw.x - cx) * 1.3 * f, y: hemY };
+      M(beltL); Ln(beltR); Ln(hemR); Ln(hemL); path.closePath();
+    } else {
+      // Knees bent during detection bend the trousers too; no knee seen ->
+      // synthesise it midway along the (widened) hip->ankle line.
+      const kL = L.kL ? pt(L.kL) : mix(hipLw, aL, .52);
+      const kR = L.kR ? pt(L.kR) : mix(hipRw, aR, .52);
+      hemL = aL; hemR = aR;
+      const crotch = { x: cx, y: mix(hL, aL, .16).y };
+      // seat/hip block from waistband down to the crotch
+      M(beltL); Ln(beltR); Ln(hipRw); Ln({ x: cx, y: crotch.y + H * .02 }); Ln(hipLw); path.closePath();
+      // each leg is its own tapered tube along hip -> knee -> ankle, widened
+      // by the picked size (f, via hipLw/hipRw) and narrowing to the cuff
+      const leg = (hipC, kneeP, ankP, sideSign, halfHip) => {
+        const ctr = [hipC, kneeP, ankP], hs = [halfHip, halfHip * .82, halfHip * .6];
+        const outer = ctr.map((p, i) => ({ x: p.x + sideSign * hs[i], y: p.y }));
+        const inner = ctr.map((p, i) => ({ x: p.x - sideSign * hs[i], y: p.y }));
+        M(outer[0]); Ln(outer[1]); Ln(outer[2]); Ln(inner[2]); Ln(inner[1]); Ln(inner[0]); path.closePath();
+      };
+      const halfL = Math.max(9, (cx - hipLw.x) * .42), halfR = Math.max(9, (hipRw.x - cx) * .42);
+      leg({ x: hipLw.x + halfL, y: hipLw.y }, kL, aL, -1, halfL);
+      leg({ x: hipRw.x - halfR, y: hipRw.y }, kR, aR, 1, halfR);
+    }
   }
-  ctx.save();
-  ctx.translate(cx - 50 * sx + off.x, top - sh.topY * sy + off.y);
-  ctx.scale(sx, sy);
-  const p = new Path2D(sh.d);
-  ctx.globalAlpha = .94; ctx.fillStyle = current.color; ctx.fill(p);
-  ctx.globalAlpha = 1; ctx.save(); ctx.clip(p);
-  const g = ctx.createLinearGradient(0, 0, 100, 0);
-  g.addColorStop(0, "rgba(0,0,0,.18)"); g.addColorStop(.45, "rgba(255,255,255,.12)"); g.addColorStop(1, "rgba(0,0,0,.2)");
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 100, 100); ctx.restore();
-  ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.stroke(p);
+  // soft contact shadow so it sits on the body
+  ctx.save(); ctx.shadowColor = "rgba(74,56,38,.28)"; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6;
+  ctx.fillStyle = "rgba(0,0,0,.15)"; ctx.fill(path); ctx.restore();
+  ctx.save(); ctx.clip(path);
+  const gi = garmentImg && garmentImg.complete && garmentImg.naturalWidth ? garmentImg : null;
+  if (gi) {
+    // Fit the PICTURE's clothes onto the body: take the garment's own tight bounds
+    // in its photo (from the cutout alpha; guessed fractions only for a raw photo),
+    // then warp it in strips so the neckline sits at the shoulders, sleeves follow
+    // the arms, the print tapers through the waist and the hem lands where this
+    // garment type ends — instead of stretching the whole photo into a rectangle.
+    const srcImg = garmentCut || gi;
+    const SW = srcImg.width || gi.naturalWidth, SH = srcImg.height || gi.naturalHeight;
+    let sr;
+    if (garmentCut) {
+      if (!garmentCut._tightBox) {
+        let bx0 = SW, by0 = SH, bx1 = -1, by1 = -1;
+        try {
+          const dd = garmentCut.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, SW, SH).data;
+          for (let yy = 0; yy < SH; yy++) for (let xx = 0; xx < SW; xx++) {
+            if (dd[(yy * SW + xx) * 4 + 3] > 20) { if (xx < bx0) bx0 = xx; if (xx > bx1) bx1 = xx; if (yy < by0) by0 = yy; if (yy > by1) by1 = yy; }
+          }
+        } catch (e) { /* tainted — fall through to fractions */ }
+        garmentCut._tightBox = bx1 > bx0 ? { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } : null;
+      }
+      sr = garmentCut._tightBox;
+    }
+    if (!sr) {
+      const crop = { top: [.12, .04, .76, .58], jacket: [.12, .04, .76, .62], bottom: [.12, .38, .76, .62], skirt: [.12, .38, .76, .55], dress: [.12, .03, .76, .95] }[t] || [.1, .05, .8, .9];
+      sr = { x: SW * crop[0], y: SH * crop[1], w: SW * crop[2], h: SH * crop[3] };
+    }
+    // Body edge stations (where the garment's left/right edges ride at each height)
+    const sLl2 = widen(sL, f), sRr2 = widen(sR, f);
+    const tipL = sleeveEnd(sL, L.eL, L.wL), tipR = sleeveEnd(sR, L.eR, L.wR);
+    const pitL2 = mix(sLl2, waistL, .3), pitR2 = mix(sRr2, waistRr, .3);
+    let topY, botY, Lst, Rst;
+    if (t === "top" || t === "jacket" || t === "dress") {
+      topY = neckY; botY = (hemL.y + hemR.y) / 2;
+      Lst = [{ y: neckY, x: cx - W * .055 * f }, { y: sLl2.y, x: sLl2.x }, { y: tipL.y, x: tipL.x }, { y: pitL2.y, x: pitL2.x }, { y: waistL.y, x: waistL.x }, { y: hipLw.y, x: hipLw.x }, { y: hemL.y, x: hemL.x }];
+      Rst = [{ y: neckY, x: cx + W * .055 * f }, { y: sRr2.y, x: sRr2.x }, { y: tipR.y, x: tipR.x }, { y: pitR2.y, x: pitR2.x }, { y: waistRr.y, x: waistRr.x }, { y: hipRw.y, x: hipRw.x }, { y: hemR.y, x: hemR.x }];
+    } else {
+      const halfL2 = Math.max(9, (cx - hipLw.x) * .42), halfR2 = Math.max(9, (hipRw.x - cx) * .42);
+      topY = Math.min(beltL.y, beltR.y); botY = (hemL.y + hemR.y) / 2;
+      Lst = [{ y: beltL.y, x: beltL.x }, { y: hipLw.y, x: hipLw.x }, { y: hemL.y, x: t === "skirt" ? hemL.x : hemL.x - halfL2 }];
+      Rst = [{ y: beltR.y, x: beltR.x }, { y: hipRw.y, x: hipRw.x }, { y: hemR.y, x: t === "skirt" ? hemR.x : hemR.x + halfR2 }];
+    }
+    Lst.sort((a, b) => a.y - b.y); Rst.sort((a, b) => a.y - b.y);
+    const edgeAt = (st, y) => {
+      if (y <= st[0].y) return st[0].x;
+      for (let i = 1; i < st.length; i++) if (y <= st[i].y) { const a = st[i - 1], b = st[i]; return a.x + (b.x - a.x) * (b.y > a.y ? (y - a.y) / (b.y - a.y) : 0); }
+      return st[st.length - 1].x;
+    };
+    ctx.filter = "saturate(1.07) contrast(1.04) brightness(1.015)";
+    const NSTRIP = 48;
+    for (let i = 0; i < NSTRIP; i++) {
+      const v0 = i / NSTRIP, v1 = (i + 1) / NSTRIP;
+      const dy0 = topY + (botY - topY) * v0, dy1 = topY + (botY - topY) * v1;
+      const lx = edgeAt(Lst, dy0), rx = edgeAt(Rst, dy0);
+      if (rx - lx < 2) continue;
+      ctx.drawImage(srcImg, sr.x, sr.y + sr.h * v0, sr.w, Math.max(1, sr.h / NSTRIP), lx, dy0, rx - lx, (dy1 - dy0) + 1);
+    }
+    ctx.filter = "none";
+  } else {
+    ctx.fillStyle = current.color || "#3c3c3c"; ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+    // woven fabric texture
+    ctx.globalAlpha = .07; ctx.strokeStyle = "#000"; ctx.lineWidth = 1;
+    for (let y = minY; y < maxY; y += 3) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+  // body shading: darker at the sides, light down the centre, folds under the bust/waist
+  let g = ctx.createLinearGradient(minX, 0, maxX, 0);
+  g.addColorStop(0, "rgba(0,0,0,.20)"); g.addColorStop(.3, "rgba(255,255,255,.10)"); g.addColorStop(.55, "rgba(255,255,255,.16)");
+  g.addColorStop(.8, "rgba(0,0,0,.06)"); g.addColorStop(1, "rgba(0,0,0,.22)");
+  ctx.fillStyle = g; ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+  ctx.globalAlpha = .10; ctx.fillStyle = "#000";
+  [.3, .48, .66].forEach((k) => { const fx = minX + (maxX - minX) * k; ctx.fillRect(fx - 2, minY + (maxY - minY) * .25, 4, (maxY - minY) * .65); });
+  ctx.globalAlpha = 1;
+  // seams, collar, placket+buttons, hem stitching, waistband
+  ctx.strokeStyle = "rgba(0,0,0,.28)"; ctx.lineWidth = Math.max(1.2, W / 300);
+  if (collar) {
+    ctx.beginPath(); ctx.moveTo(cx - W * .055 * f, neckY); ctx.quadraticCurveTo(cx, neckY + H * .045, cx + W * .055 * f, neckY); ctx.stroke();
+    if (t === "jacket" || t === "top") {
+      ctx.beginPath(); ctx.moveTo(cx, neckY + H * .02); ctx.lineTo(cx, hemL.y - H * .01); ctx.stroke();
+      ctx.fillStyle = "rgba(0,0,0,.35)";
+      for (let k = 1; k <= 4; k++) { ctx.beginPath(); ctx.arc(cx, neckY + (hemL.y - neckY) * k / 5, Math.max(1.6, W / 220), 0, 7); ctx.fill(); }
+    }
+  } else if (beltL && beltR) {
+    // waistband: two stitch lines just below the belt top edge + button/fly
+    ctx.beginPath(); ctx.moveTo(beltL.x, beltL.y + H * .008); ctx.lineTo(beltR.x, beltR.y + H * .008); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(beltL.x, beltL.y + H * .024); ctx.lineTo(beltR.x, beltR.y + H * .024); ctx.stroke();
+    if (t === "bottom") {
+      ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.beginPath(); ctx.arc(cx, beltL.y + H * .016, Math.max(1.8, W / 200), 0, 7); ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,.28)"; ctx.beginPath(); ctx.moveTo(cx, beltL.y + H * .024); ctx.lineTo(cx, beltL.y + H * .09); ctx.stroke();
+    }
+  }
+  ctx.strokeStyle = "rgba(255,255,255,.22)";
+  if (t === "bottom") { // cuff stitching per leg — never a line across the gap between legs
+    [[hemL, W * .05], [hemR, W * .05]].forEach(([a, hw]) => { ctx.beginPath(); ctx.moveTo(a.x - hw, a.y - H * .012); ctx.lineTo(a.x + hw, a.y - H * .012); ctx.stroke(); });
+  } else { ctx.beginPath(); ctx.moveTo(hemL.x + 4, hemL.y - H * .012); ctx.lineTo(hemR.x - 4, hemR.y - H * .012); ctx.stroke(); }
   ctx.restore();
+  ctx.lineWidth = Math.max(1.2, W / 300); ctx.strokeStyle = "rgba(0,0,0,.25)"; ctx.stroke(path);
+}
+
+let last3dSig = "", t3Timer = null;
+function schedule3D() {
+  const host = $("try3dHost"); if (host) host.hidden = false;
+  const seg = document.getElementById("viewSeg"); if (seg) seg.remove();
+  const hint = $("stageHint"); if (hint) hint.textContent = "Your photo builds a 3D body; the clothes (model removed) are fitted onto it. Drag to spin.";
+  const view = $("try3dView"); if (!view || !window.TRY3D) return;
+  window.__fitmePose = curPose();
+  window.__fitmeHeightCm = parseFloat(profile.heightCm || profile.height) || NaN; // real height for the 3D height meter
+  window.__fitmeSizeFactor = sizeFactor(); // chosen clothing size, read by the 3D builder
+  const src = garmentImg && garmentImg.complete && garmentImg.naturalWidth ? garmentImg.src : "";
+  const sig = [current && current.id, src, photoImg ? "photo" : "model", window.__fitmePose.shoulderWidth, window.__fitmePose.hipWidth, $("sizeSel") && $("sizeSel").value, window.__fitmeHeightCm, $("scale") && $("scale").value].join("|");
+  if (sig === last3dSig) return; last3dSig = sig;
+  clearTimeout(t3Timer);
+  t3Timer = setTimeout(() => {
+    const status = $("try3dStatus"), faces = $("try3dFaces");
+    if (!current) {
+      window.TRY3D.showBody(view, status);
+      // pull the first item's clothes onto the body right away
+      if (!window.__fitmeAutoPulled) { window.__fitmeAutoPulled = true; const b = document.querySelector("[data-try]"); if (b) b.click(); }
+      return;
+    }
+    if (src) window.TRY3D.show(view, garmentImg, current, status).then((r) => { if (faces) faces.textContent = Number(r.faces || 4096).toLocaleString() + " faces · fitted to your 3D body"; }).catch(() => { if (status) status.textContent = "Pulling the clothes failed (shop image blocked) — your 3D body is shown; try 📷 Clothes photo."; window.TRY3D.showBody(view, status); });
+    else if (status) status.textContent = "Building your 3D body… finding the clothes photo to fit onto it.";
+  }, 50);
 }
 function update() {
-  cv.width = 400;
-  cv.height = photoImg ? Math.round(400 * photoImg.height / photoImg.width) : 640;
-  const W = cv.width, H = cv.height, P = curPose();
+  $("poseNote").textContent = photoImg ? (photoPose ? (photoPose.detected ? "Body detected: your 3D model is built from your photo and the clothes are fitted onto it." : "Couldn't detect your pose; using a centred 3D body template.") : "Building your 3D body from your photo…") : (hasBody() ? "3D body built from your measurements." : "Add your photo or measurements in Measure and your 3D body will be built from them.");
+  if (current && current.type !== "shoes") renderReport();
+  draw2D(); schedule3D(); return;
+}
+function draw2D() {
+  // Hi-DPI backing store: draw in logical 400px coordinates but render at up to 2.5x,
+  // so the photo and garment stay pin-sharp on retina displays instead of upscaling blur.
+  const LW = 400, LH = photoImg ? Math.round(400 * photoImg.height / photoImg.width) : 640;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  cv.width = Math.round(LW * dpr); cv.height = Math.round(LH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  const W = LW, H = LH, P = curPose();
   ctx.fillStyle = "#f3ece1"; ctx.fillRect(0, 0, W, H);
   if (photoImg) ctx.drawImage(photoImg, 0, 0, W, H);
   else drawModel(P, W, H);
@@ -431,8 +645,9 @@ function update() {
   $("poseNote").textContent = photoImg ? (photoPose ? (photoPose.detected ? "Body detected: garment is fitted to your shoulders and hips." : "Couldn't detect your pose; using a centred template. Drag to adjust.") : "Detecting your body…") : (hasBody() ? "Model built from your measurements." : "Default body. Add measurements in Measure to see it on your shape.");
 }
 function renderReport() {
-  const row = chart().find((r) => r.s === $("sizeSel").value);
-  if (!row || !hasBody()) { $("fitReport").innerHTML = hasBody() ? "" : "<div>Add your measurements for a fit report.</div>"; return; }
+  const reportEl = $("fitReport"), sizeEl = $("sizeSel");
+  if (!reportEl || !sizeEl) return; // report panel not in the DOM (e.g. 3D view active) — never crash the pitch
+  if (!hasBody()) { reportEl.innerHTML = "<div>Add your measurements or upload your photo for a definite size verdict.</div>"; return; }
   const sh = SHAPES[current.type];
   const keys = current.type === "dress" ? [["bust", "Bust"], ["waist", "Waist"], ["hips", "Hips"]] : sh.key === "bust" ? [["bust", "Chest"], ["waist", "Waist"]] : [["waist", "Waist"], ["hips", "Hips"]];
   const ease = { slim: -2, regular: 0, loose: 4 }[profile.fit || "regular"];
@@ -440,7 +655,47 @@ function renderReport() {
   const mat = (current.material || "").toLowerCase();
   const give = /spandex|elastane|lycra|jersey|knit|rib|nylon|stretch/.test(mat) ? 4 : /linen|leather|rigid|wool|tweed/.test(mat) ? 0 : /denim/.test(mat) ? 1 : 2;
   const fabricNote = `<div class="hint"><b>Fabric:</b> ${current.material || "unknown"} · ${give >= 4 ? "stretchy, forgiving if snug" : give === 0 ? "no stretch, size up if between sizes" : "a little give"}</div>`;
-  $("fitReport").innerHTML = fabricNote + keys.map(([k, label]) => {
+  // DEFINITE VERDICT: smallest chart size that fits on EVERY key (with fit ease + fabric give),
+  // or an explicit WILL NOT FIT when even the biggest size is too small on some measurement.
+  const C = chart();
+  const eff = (r, k) => r[k] + ease + give;
+  const fitsAll = (r) => keys.every(([k]) => profile[k] == null || eff(r, k) >= profile[k]);
+  const buyRow = C.find(fitsAll) || null;
+  let verdictHtml;
+  if (buyRow) {
+    if (!manualSize) sizeEl.value = buyRow.s;
+    const chosen = sizeEl.value;
+    const rowFor = (s) => C.find((r) => r.s === s);
+    // Why a neighbouring size isn't the definite fit, in plain centimetres:
+    const whyNot = (r) => {
+      if (!r) return "";
+      const tight = keys.filter(([k]) => profile[k] != null && eff(r, k) < profile[k])
+        .map(([k, label]) => `${label} is ${Math.round(profile[k] - eff(r, k))}cm short`);
+      if (tight.length) return `<div class="hint"><b>Why not ${sizeLabel(r.s, current)}?</b> ${tight.join(" · ")} — too tight there, it would pull and feel restrictive.</div>`;
+      let roomiest = null;
+      keys.forEach(([k, label]) => { if (profile[k] != null) { const d = Math.round(eff(r, k) - profile[k]); if (!roomiest || d > roomiest.d) roomiest = { d, label }; } });
+      if (roomiest && roomiest.d > 6) return `<div class="hint"><b>Why not ${sizeLabel(r.s, current)}?</b> It leaves about ${roomiest.d}cm extra at the ${roomiest.label.toLowerCase()} — noticeably looser than your definite fit, more fabric bunching and less shape.</div>`;
+      return `<div class="hint"><b>${sizeLabel(r.s, current)}</b> would also fit, just a bit roomier than the definite size.</div>`;
+    };
+    const bi = C.indexOf(buyRow);
+    const previewNote = (manualSize && chosen !== buyRow.s)
+      ? `<div class="buyline">You're previewing <b>${sizeLabel(chosen, current)}</b> — definite buy size is <b>${sizeLabel(buyRow.s, current)}</b>. <a href="#" id="autoSize">Use recommended size</a></div>` + whyNot(rowFor(chosen))
+      : "";
+    const adjacentWhy = [C[bi - 1], C[bi + 1]].filter((r) => r && r.s !== chosen).map(whyNot).join("");
+    verdictHtml = `<div style="font-size:1.25em;font-weight:800;padding:10px 14px;border-radius:10px;background:#14632e;color:#fff">✓ DEFINITE: BUY SIZE ${buyRow.s}</div><div class="hint">Smallest size that fits your measurements on every point of this item — no guessing.</div>` + previewNote + adjacentWhy;
+  } else {
+    const maxRow = C[C.length - 1];
+    sizeEl.value = maxRow.s;
+    const blockers = keys.filter(([k]) => profile[k] != null && eff(maxRow, k) < profile[k]).map(([k, label]) => `${label} ${Math.round(profile[k])}cm vs biggest size ${Math.round(eff(maxRow, k))}cm`).join(" · ");
+    verdictHtml = `<div style="font-size:1.25em;font-weight:800;padding:10px 14px;border-radius:10px;background:#8c1d18;color:#fff">✗ WILL NOT FIT YOU</div><div class="hint">Even the biggest size (${maxRow.s}) is too small: ${blockers}. Don't buy this one.</div>`;
+  }
+  const verdictKey = buyRow ? `buy:${current.id}:${buyRow.s}` : maxRow ? `warn:${current.id}:${maxRow.s}` : "";
+  if (verdictKey && window.__fitmeVerdictKey !== verdictKey) {
+    window.__fitmeVerdictKey = verdictKey;
+    if (window.FitSounds) FitSounds.play(buyRow ? "success" : "warn");
+  } else if (!verdictKey) window.__fitmeVerdictKey = "";
+  const row = C.find((r) => r.s === sizeEl.value) || buyRow || C[C.length - 1];
+  reportEl.innerHTML = verdictHtml + fabricNote + keys.map(([k, label]) => {
     const d = Math.round(row[k] - profile[k] + (row[k] < profile[k] ? give : 0));
     let cls = "good", msg = "comfortable fit";
     if (d < -1) { cls = "tight"; msg = `about ${Math.abs(d)} cm too tight`; }
@@ -449,10 +704,153 @@ function renderReport() {
     else if (d > 7) { cls = "loose"; msg = `${d} cm of room (relaxed)`; }
     return `<div class="${cls}"><b>${label}:</b> ${msg}</div>`;
   }).join("");
+  const a = document.getElementById("autoSize");
+  if (a) a.onclick = (e) => { e.preventDefault(); manualSize = false; update(); };
+}
+// Cut the background OUT of the garment photo so only the garment itself is worn on the model —
+// otherwise the whole product picture (backdrop and all) gets pasted on as a rectangle.
+// Flood-fills from the image borders with the corner colour as the backdrop reference; returns
+// null when the image can't be read (non-CORS) or the mask looks wrong, so callers fall back
+// to compositing the raw photo exactly as before.
+function cutoutGarment(img) {
+  try {
+    const s = Math.min(1, 560 / img.naturalWidth), w = Math.max(2, Math.round(img.naturalWidth * s)), h = Math.max(2, Math.round(img.naturalHeight * s));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(img, 0, 0, w, h);
+    const id = x.getImageData(0, 0, w, h), d = id.data; // throws if the canvas is CORS-tainted
+    let r = 0, g = 0, b = 0, n = 0;
+    const sample = (cx, cy) => { for (let yy = cy; yy < Math.min(h, cy + 6); yy++) for (let xx = cx; xx < Math.min(w, cx + 6); xx++) { const i = (yy * w + xx) * 4; r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; } };
+    sample(0, 0); sample(w - 6, 0); sample(0, h - 6); sample(w - 6, h - 6);
+    if (!n) return null;
+    r /= n; g /= n; b /= n;
+    const isBg = (idx) => { const i = idx * 4; if (d[i + 3] < 16) return true; const dr = d[i] - r, dg = d[i + 1] - g, db = d[i + 2] - b; return dr * dr + dg * dg + db * db < 36 * 36; };
+    const bg = new Uint8Array(w * h), stack = [];
+    const seed = (idx) => { if (!bg[idx] && isBg(idx)) { bg[idx] = 1; stack.push(idx); } };
+    for (let xx = 0; xx < w; xx++) { seed(xx); seed((h - 1) * w + xx); }
+    for (let yy = 0; yy < h; yy++) { seed(yy * w); seed(yy * w + w - 1); }
+    while (stack.length) {
+      const idx = stack.pop(), xx = idx % w, yy = (idx / w) | 0;
+      if (xx > 0) seed(idx - 1); if (xx < w - 1) seed(idx + 1);
+      if (yy > 0) seed(idx - w); if (yy < h - 1) seed(idx + w);
+    }
+    let kept = 0;
+    for (let i = 0; i < w * h; i++) if (!bg[i]) kept++;
+    if (kept / (w * h) < 0.06) return null; // mask ate the garment (e.g. white-on-white) — keep raw photo
+    const alpha = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) alpha[i] = bg[i] ? 0 : d[i * 4 + 3];
+    for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) { // one softening pass so edges don't look razor-cut
+      let sum = 0, cnt = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = xx + dx, ny = yy + dy; if (nx >= 0 && ny >= 0 && nx < w && ny < h) { sum += alpha[ny * w + nx]; cnt++; } }
+      d[(yy * w + xx) * 4 + 3] = sum / cnt;
+    }
+    x.putImageData(id, 0, 0);
+    return c;
+  } catch (e) { return null; }
+}
+// Find the garment on its retailer's own site: fetch the retailer's page for this item
+// (through a CORS proxy, since retailers block direct cross-origin reads) and pull out the
+// real product photo from it. Resolves null when the retailer blocks the fetch or the page
+// has no convincing product image, so the caller can fall back to card/gallery photos.
+function pickRetailerPhoto(html, base, item) {
+  try {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const abs = (u) => { try { return new URL(u, base).href; } catch (e) { return u; } };
+    const meta = (sel) => { const m = doc.querySelector(sel); return m ? (m.getAttribute("content") || "") : ""; };
+    const ogType = meta('meta[property="og:type"]').toLowerCase(), ogImg = meta('meta[property="og:image"]');
+    if (ogImg && ogType.includes("product")) return abs(ogImg);
+    const scripts = doc.querySelectorAll('script[type="application/ld+json"]');
+    for (const sc of scripts) {
+      try {
+        const j = JSON.parse(sc.textContent || "");
+        for (const nd of (Array.isArray(j) ? j : [j])) {
+          if (nd && /product/i.test(String(nd["@type"] || ""))) {
+            const im = Array.isArray(nd.image) ? nd.image[0] : ((nd.image && nd.image.url) || nd.image);
+            if (typeof im === "string" && im) return abs(im);
+          }
+        }
+      } catch (e) {}
+    }
+    // Listing/search page: score its photos against the garment query, skip logos/banners/icons.
+    const words = item.q.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
+    let best = "", bestScore = 0;
+    doc.querySelectorAll("img").forEach((im) => {
+      let src = im.getAttribute("src") || im.getAttribute("data-src") || "";
+      if (!src || src.indexOf("data:") === 0) { const ss = im.getAttribute("srcset") || im.getAttribute("data-srcset") || ""; src = (ss.match(/\S+/) || [""])[0]; }
+      if (!src) return;
+      src = abs(src);
+      const hay = (src + " " + (im.getAttribute("alt") || "")).toLowerCase();
+      if (/logo|favicon|sprite|placeholder|spinner|avatar|flag-/.test(hay)) return;
+      if (!/\.(jpe?g|webp|png|avif)(\?|#|$)/i.test(src) && !/product|pdp|plp|catalog|media/.test(src)) return;
+      let sc = 0;
+      words.forEach((w) => { if (hay.includes(w)) sc += 3; });
+      if (/product|pdp|plp|catalog/.test(src)) sc += 2;
+      const wd = parseInt(im.getAttribute("width") || "0", 10);
+      if (wd >= 200) sc += 2; else if (wd > 0 && wd < 80) sc -= 4;
+      if (sc > bestScore) { bestScore = sc; best = src; }
+    });
+    if (bestScore >= 3) return best;
+    // Embedded product data (Next.js __NEXT_DATA__, JSON blobs) often carries CDN image URLs
+    // that never appear as <img> tags — scan the raw page for them, scored by nearby text.
+    let rawBest = "", rawScore = 0;
+    const seen = new Set();
+    for (const m of html.matchAll(/https?:\/\/[^\s"'\\<>]+?\.(?:jpe?g|webp|png|avif)(?:\?[^\s"'\\<>]*)?/gi)) {
+      const u = m[0];
+      if (seen.has(u)) continue; seen.add(u);
+      const low = u.toLowerCase();
+      if (/logo|favicon|sprite|placeholder|spinner|avatar|banner|hero/.test(low)) continue;
+      const ctx = html.slice(Math.max(0, m.index - 300), m.index + 300).toLowerCase();
+      let sc = 0;
+      words.forEach((w) => { if (low.includes(w)) sc += 3; if (ctx.includes(w)) sc += 1; });
+      if (/product|pdp|plp|t_prod|c_limit|w_592|w_800/.test(low)) sc += 2;
+      if (sc > rawScore) { rawScore = sc; rawBest = u; }
+    }
+    return rawScore >= 4 ? rawBest.replace(/\\u0026/g, "&") : null; // nothing convincing — caller falls back
+  } catch (e) { return null; }
+}
+// Pressing Try on goes and finds this garment on its retailer first, then tries that photo on;
+// the card photo and then the gallery are fallbacks if the retailer page can't be read.
+function loadGarmentPhoto(item) {
+  garmentImg = null; garmentCut = null; garmentItemId = item.id;
+  const note = document.createElement("div");
+  note.id = "tryFind"; note.style.cssText = "font-size:12px;opacity:.75;margin-top:8px";
+  note.textContent = "Finding the " + item.name.toLowerCase() + " on " + brandFor(item) + "…";
+  setTimeout(() => { const ta = $("tryActions"); if (ta && garmentItemId === item.id) ta.appendChild(note); }, 0); // after selectItem renders the panel
+  const setNote = (t) => { if (garmentItemId === item.id) note.textContent = t; };
+  const card = [...document.querySelectorAll(".item")].find((el) => el.querySelector(`[data-try="${item.id}"],[data-add="${item.id}"]`));
+  const imgEl = card && card.querySelector(".ph img");
+  const direct = imgEl && /^https?:/.test(imgEl.src || "") ? imgEl.src : "";
+  let triedGallery = false;
+  const fromGallery = () => {
+    triedGallery = true;
+    if (window.FitMeGallery) FitMeGallery.photos(item.q, "").then((l) => {
+      if (l && l[0]) use(l[0].hi || l[0].src);
+      else setNote("No photo found for it yet — colour preview shown.");
+    }).catch(() => setNote("No photo found for it yet — colour preview shown."));
+  };
+  const use = (src, viaRetailer) => {
+    if (!src || garmentItemId !== item.id) return;
+    let retried = false;
+    const im = new Image(); im.crossOrigin = "anonymous";
+    im.onload = () => { if (garmentItemId === item.id) { garmentImg = im; garmentCut = cutoutGarment(im); setNote(viaRetailer ? "Found it on " + brandFor(item) + " — trying it on." : "Trying it on."); update(); setTimeout(() => { if (note.isConnected) note.remove(); }, 3500); } };
+    im.onerror = () => {
+      if (!retried) { retried = true; im.crossOrigin = ""; im.src = src; return; } // CORS-blocked: show the raw photo rather than nothing
+      if (!triedGallery) fromGallery();
+    };
+    im.src = src;
+  };
+  const fallback = () => { update(); if (direct) use(direct); else fromGallery(); };
+  // AI fit first: garment shape (from your pose + size) shows instantly; a real retailer photo
+  // replaces the fabric fill clipped into that same shape only if it actually loads.
+  setNote("AI-fitting this to your shoulders, waist and hips\u2026");
+  fallback();
+
 }
 function selectItem(item) {
   current = item; off = { x: 0, y: 0 };
+  loadGarmentPhoto(item); // wear the real clothes, not the placeholder colour block
   const r = recFor(item), C = chart();
+  manualSize = false; // a new garment starts back on the recommended size
   $("sizeSel").innerHTML = C.map((x) => `<option value="${x.s}" ${r && r.size === x.s ? "selected" : ""}>${sizeLabel(x.s, item)}</option>`).join("");
   $("scale").value = 100;
   $("itemName").textContent = item.name;
@@ -500,6 +898,62 @@ function downscale(file, max) {
     img.src = URL.createObjectURL(file);
   });
 }
+// Estimate bust/waist/hips (cm) from pose landmarks so a photo gives a size
+// straight away. Landmark widths are skeletal (joint-to-joint), so each is
+// scaled by its average joint-width -> circumference ratio, calibrated
+// against the user's height when they've entered it.
+function estimateFromPose(p, scaleOverride) {
+  const H = profile.height || 168; // cm
+  const headTopY = p.head.y - (p.shoulder.y - p.head.y) * 0.9;
+  const span = Math.max(0.3, p.ankle.y - headTopY); // normalized body height
+  // Height span is in height-normalized units; pose widths are mostly
+  // width-normalized, so convert by the photo's aspect ratio (portrait
+  // photos would otherwise underestimate widths).
+  const asp = photoImg && photoImg.naturalWidth && photoImg.naturalHeight ? photoImg.naturalWidth / photoImg.naturalHeight : 1;
+  const scale = scaleOverride || (H / span) * asp; // cm per width-normalized unit
+  const male = profile.gender === "male";
+  const bust = Math.round(p.shoulderWidth * scale * (male ? 2.55 : 2.5) * 2) / 2;
+  const hips = Math.round(p.hipWidth * scale * (male ? 4.4 : 4.7) * 2) / 2;
+  const waist = Math.round(((bust + hips) / 2) * (male ? 0.84 : 0.82) * 2) / 2;
+  return { bust, waist, hips };
+}
+let measureScanPromise = null;
+function loadMeasureScan() {
+  if (window.FitMeasure) return Promise.resolve(true);
+  if (!measureScanPromise) measureScanPromise = new Promise((res) => {
+    const s = document.createElement("script");
+    s.src = "measure-scan.js"; s.onload = () => res(true); s.onerror = () => res(false);
+    document.head.appendChild(s);
+  });
+  return measureScanPromise;
+}
+async function applyPhotoMeasurements(p) {
+  if (!p || !p.detected) return;
+  // Calibrate scale from background objects (counted + averaged, angle-
+  // corrected) when possible; falls back to the height-based estimate.
+  let scale = null, sources = [], tiltWarn = false;
+  try {
+    if (await loadMeasureScan() && window.FitMeasure) {
+      const r = await window.FitMeasure.analyze(photoImg, p, { height: profile.height });
+      if (r) { scale = r.cmPerUnit; sources = r.sources || []; tiltWarn = !!r.tiltWarn; }
+    }
+  } catch (e) { /* height-based estimate still applies */ }
+  const est = estimateFromPose(p, scale);
+  const fromPhoto = new Set(profile.__photo || []);
+  let filled = false;
+  ["bust", "waist", "hips"].forEach((k) => { if (!profile[k] || fromPhoto.has(k)) { profile[k] = est[k]; filled = true; } });
+  if (!filled) return; // keep numbers the user typed in themselves
+  profile.__photo = ["bust", "waist", "hips"];
+  fillForm(); renderMeasure(); update(); // rebuild 2D/3D figure + garments around the new measurements
+  const sr = $("sizeResult");
+  if (sr && F.recommendSize(profile, false, chart())) {
+    const srcTxt = sources.length
+      ? " Scale from background: " + sources.map((s) => `${s.count}× ${s.label} (${s.size} cm)`).join(", ") + ", counted & averaged."
+      : "";
+    const tiltTxt = tiltWarn ? " ⚠️ Photo looks tilted — retake standing straight-on for exact widths." : "";
+    sr.insertAdjacentHTML("afterbegin", `<p class="hint">📏 From your photo: bust ${est.bust}, waist ${est.waist}, hips ${est.hips} cm.${srcTxt}${tiltTxt} Adjust in Measure for an exact fit.</p>`);
+  }
+}
 async function refreshPhoto() {
   photoImg = photoData ? await loadImg(photoData).catch(() => null) : null;
   photoPose = null;
@@ -508,7 +962,7 @@ async function refreshPhoto() {
   $("rmPhoto").hidden = !photoImg;
   $("dropText").innerHTML = photoImg ? "Photo saved<br><small>Click to replace</small>" : "Choose a full-body photo<br><small>Stays on your device.</small>";
   update();
-  if (photoImg) { const img = photoImg; const p = await F.pose.detect(img); if (img === photoImg) { photoPose = p; update(); } }
+  if (photoImg) { const img = photoImg; const p = await F.pose.detect(img); if (img === photoImg) { photoPose = p; update(); applyPhotoMeasurements(p); } }
 }
 
 /* ---------- navigation ---------- */
@@ -559,7 +1013,7 @@ function toast(msg) {
 function renderBasket() {
   basket = basket.filter(lineItem);
   if (!basket.length) {
-    $("basketList").innerHTML = `<p class="hint">Your basket is empty. Tap 🛒+ on any item.</p>`;
+    $("basketList").innerHTML = `<p class="hint">Your basket is empty. Use “Add” on any item.</p>`;
     $("basketSum").innerHTML = ""; return;
   }
   $("basketList").innerHTML = basket.map((l, n) => {
@@ -701,10 +1155,33 @@ async function checkFullBody() {
   $("rmPhoto").before(b);
   const note = document.createElement("p"); note.className = "hint"; note.id = "fullNote"; $("rmPhoto").after(note);
   const takePicture = async (noteEl) => {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { noteEl.textContent = "Camera isn't available here. Upload a photo instead."; return; }
+    // Permissions & properties BEFORE touching the camera: getUserMedia only
+    // works in a secure context, only if the Permissions-API state isn't
+    // denied, and only when a videoinput device actually exists. Checking
+    // first gives the real reason instead of a generic failure.
+    if (!window.isSecureContext) { noteEl.textContent = "Camera is blocked on this page: it isn't a secure context (needs https or localhost). Upload a photo instead."; return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { noteEl.textContent = "Camera isn't available here (no getUserMedia support). Upload a photo instead."; return; }
+    let permState = "prompt";
+    try {
+      const p = await navigator.permissions.query({ name: "camera" });
+      permState = p.state; // "granted" | "prompt" | "denied"
+      p.onchange = () => { permState = p.state; };
+    } catch (e) { /* Permissions API unavailable (some browsers) — getUserMedia will prompt */ }
+    if (permState === "denied") { noteEl.textContent = "Camera permission is denied for this site. Allow the camera in your browser's site settings, or upload a photo."; return; }
+    noteEl.textContent = permState === "granted" ? "Camera permission granted — opening camera…" : "Asking for camera permission…";
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 1920 } }, audio: false }); }
-    catch (e) { noteEl.textContent = "Camera blocked. Allow camera access or upload a photo."; return; }
+    catch (e) {
+      noteEl.textContent = e.name === "NotAllowedError" || e.name === "SecurityError" ? "Camera permission was refused. Allow camera access for this site, or upload a photo."
+        : e.name === "NotFoundError" || e.name === "OverconstrainedError" ? "No camera was found on this device. Upload a photo instead."
+        : e.name === "NotReadableError" ? "The camera is busy in another app. Close it there, then try again."
+        : "Camera couldn't start (" + (e.name || "error") + "). Upload a photo instead.";
+      return;
+    }
+    try { // device labels are only visible once permission is granted; verify a camera really exists
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      if (!devs.some((d) => d.kind === "videoinput")) { stream.getTracks().forEach((t) => t.stop()); noteEl.textContent = "No camera found on this device. Upload a photo instead."; return; }
+    } catch (e) {}
     const frontCam = (stream.getVideoTracks()[0].getSettings() || {}).facingMode !== "environment";
     const d = document.createElement("dialog");
     d.className = "cam-dlg";
@@ -773,7 +1250,7 @@ document.addEventListener("click", (e) => {
   if (t.dataset.tab) { e.preventDefault(); show(t.dataset.tab); }
   else if (t.dataset.go) show(t.dataset.go);
   else if (t.dataset.fav) toggleFav(t.dataset.fav);
-  else if (t.dataset.try) { const it = CAT.find((i) => i.id == t.dataset.try); show("shop"); selectItem(it); renderShop(); cv.scrollIntoView({ block: "center", behavior: "smooth" }); }
+  else if (t.dataset.try) { const it = CAT.find((i) => i.id == t.dataset.try); show("shop"); selectItem(it); renderShop(); (document.getElementById("try3dHost") || cv).scrollIntoView({ block: "center", behavior: "smooth" }); }
   else if (t.dataset.trend) { show("shop"); $("fTrend").value = t.dataset.trend; renderShop(); }
   else if (t.dataset.unit) { profile.units = t.dataset.unit; persist(); fillForm(); renderMeasure(); }
 });
@@ -804,13 +1281,14 @@ document.addEventListener("input", (e) => {
   persist(); renderMeasure(); if (current) update();
 });
 $("photo").onchange = async (e) => {
+    if (window.FitSounds) FitSounds.play("shutter");
   if (!e.target.files[0]) return;
   photoData = await downscale(e.target.files[0], 900);
   try { localStorage.setItem("fitme_photo", photoData); } catch (er) {}
   await refreshPhoto(); checkFullBody();
 };
 $("rmPhoto").onclick = (e) => { e.preventDefault(); photoData = null; try { localStorage.removeItem("fitme_photo"); } catch (er) {} refreshPhoto(); };
-$("sizeSel").onchange = update;
+$("sizeSel").onchange = () => { manualSize = true; if (window.FitSounds) FitSounds.play("pop"); update(); };
 $("scale").oninput = update;
 $("copyList").onclick = () => {
   const txt = CAT.filter((i) => favs.includes(i.id)).map((i) => `${i.name} (${brandFor(i)}): ${brandLink(brandFor(i), i.q)}`).join("\n");
@@ -831,3 +1309,47 @@ initCheckout();
 renderTrends();
 renderMeasure();
 refreshPhoto();
+
+
+/* 3-second countdown before the camera takes the photo, so you can pose hands-free
+   (most people don't have a third arm to tap the button mid-pose). */
+(function () {
+  let releasedAt = 0;
+  function countdown(btn) {
+    if (btn.dataset.cdBusy) return;
+    btn.dataset.cdBusy = "1"; btn.disabled = true;
+    const view = document.querySelector(".cam-view") || btn.closest("dialog, .card, div");
+    let el = view && view.querySelector(".cam-count");
+    if (!el && view) { el = document.createElement("div"); el.className = "cam-count"; view.appendChild(el); }
+    let n = 3, done = false;
+    const show = (t) => { if (!el) return; el.textContent = t; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); };
+    show(n);
+    const stop = () => { clearInterval(iv); done = true; if (el) el.remove(); delete btn.dataset.cdBusy; btn.disabled = false; };
+    if (el) { el.title = "Tap to cancel"; el.onclick = stop; }
+    const iv = setInterval(() => {
+      if (done) return;
+      n--;
+      if (n > 0) { show(n); return; }
+      clearInterval(iv);
+      show("📸"); if (el) el.classList.add("go");
+      setTimeout(() => {
+        if (done) return; done = true;
+        if (el) el.remove();
+        delete btn.dataset.cdBusy; btn.disabled = false;
+        releasedAt = Date.now();
+        btn.click(); // the real capture handler runs now
+        setTimeout(() => { releasedAt = 0; }, 1200);
+      }, 400);
+    }, 1000);
+  }
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn || !/take photo|snapshot|capture|📸/i.test(btn.textContent || "")) return;
+    if (releasedAt || btn.dataset.cdBusy) return; // the delayed real click after the countdown
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    countdown(btn);
+  }, true);
+})();
+
+// Deep link: index.html#shop opens the try-on view directly
+if (location.hash === "#shop") show("shop");

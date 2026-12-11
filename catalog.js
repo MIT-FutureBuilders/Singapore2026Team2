@@ -18,7 +18,9 @@
   // Marketplaces list many sellers, so their links/photos search the product, not a house brand.
   const MARKETS = ["Amazon", "Google Shopping"];
   const DOMAINS = { "Nike": "nike.com", "Zara": "zara.com", "H&M": "hm.com", "Uniqlo": "uniqlo.com", "Adidas": "adidas.com", "Lululemon": "lululemon.com", "Gap": "gap.com", "Levi's": "levi.com", "Ralph Lauren": "ralphlauren.com", "Mango": "mango.com", "Amazon": "amazon.com", "Google Shopping": "shopping.google.com" };
-  const logo = (b) => "https://www.google.com/s2/favicons?sz=64&domain=" + (DOMAINS[b] || "google.com");
+  // Google's favicon service sends no CORS headers, so snapDOM cannot embed
+  // it directly. Route it through the CORS-enabled image proxy instead.
+  const logo = (b) => "https://images.weserv.nl/?url=" + encodeURIComponent("www.google.com/s2/favicons?sz=64&domain=" + encodeURIComponent(DOMAINS[b] || "google.com"));
   const BRAND_NAMES = Object.keys(BRANDS);
   // Per-brand price level (x a style's typical price) and sizing: shift = sizes to move vs a standard chart
   // (+1 = runs small, size up; -1 = runs large, size down). Based on common shopper fit reports; estimates only.

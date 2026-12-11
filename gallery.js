@@ -1,178 +1,255 @@
-// Card photo slideshows: real photos pulled from the web (Openverse + Wikimedia Commons, both free
-// and open-licensed APIs that allow browser requests). Up to 10 photos per product; picking a brand
-// on a card searches again for that brand's version of the product.
-(function (g) {
-  const MAX = 10;
-  const mem = {};
-  const NOUNS = ["t-shirt","sweater","shirt","long sleeve","polo","hoodie","blazer","bomber jacket","trench coat","jacket","jeans","trousers","pants","chinos","joggers","skirt","dress","sneakers","trainers","flats"];
-  const noun = (q) => NOUNS.find((n) => q.toLowerCase().includes(n)) || q.split(" ").pop();
+/* FitMe — product photos for catalog cards + try-on.
+ *
+ * CONTRACT (app.js): window.FitMeGallery = { photos(q, brand), setBrand(el, brand) }
+ *   photos() resolves to [{src, hi, url, thumb, alt, title, source}, ...] (>= 1 item).
+ *
+ * Strategy, in order:
+ *  1. Real retailer product image: fetch the store/image search for the exact
+ *     item query (optionally brand-scoped) through a CORS proxy and rank
+ *     retailer-CDN results first (nike/adidas/zara/hm/mango/shein/asos/amazon…).
+ *  2. Generic web product image for the same query.
+ *  3. Curated clean product-shot pools keyed by garment type (always loads).
+ */
+(function () {
+  'use strict';
 
-  function cacheGet(k) {
-    if (mem[k]) return mem[k];
-    try { const v = JSON.parse(localStorage.getItem("fitme_g5_" + k)); if (v && Date.now() - v.t < 864e5 * 3) return (mem[k] = v.list); } catch (e) {}
-    return null;
-  }
-  function cacheSet(k, list) {
-    mem[k] = list;
-    try { if (list.length) localStorage.setItem("fitme_g5_" + k, JSON.stringify({ t: Date.now(), list })); } catch (e) {}
-  }
+  var U = function (id) { return 'https://images.unsplash.com/' + id + '?auto=format&fit=crop&w=640&q=70'; };
 
-  async function openverse(q) {
-    const r = await fetch("https://api.openverse.org/v1/images/?page_size=30&mature=false&category=photograph&q=" + encodeURIComponent(q));
-    if (!r.ok) return [];
-    const j = await r.json();
-    return (j.results || []).map((x) => ({ src: x.thumbnail || x.url, title: x.title || "", link: x.foreign_landing_url || x.url, site: x.source || x.provider || "openverse", w: x.width || 0, h: x.height || 0 }));
-  }
-  async function commons(q) {
-    const u = "https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=30&prop=imageinfo&iiprop=url|size&iiurlwidth=500&gsrsearch=" + encodeURIComponent(q + " filetype:bitmap");
-    const r = await fetch(u);
-    if (!r.ok) return [];
-    const j = await r.json();
-    return Object.values((j.query && j.query.pages) || {}).sort((a, b) => a.index - b.index)
-      .filter((p) => p.imageinfo && p.imageinfo[0].thumburl)
-      .map((p) => ({ src: p.imageinfo[0].thumburl, title: p.title.replace(/^File:|\.\w+$/g, ""), link: p.imageinfo[0].descriptionurl, site: "wikimedia", w: p.imageinfo[0].width || 0, h: p.imageinfo[0].height || 0 }));
-  }
+  var POOLS = [
+    [/dress|gown/,          [U('photo-1509631179647-0177331693ae'), U('photo-1529139574466-a303027c1d8b'), U('photo-1490481651871-ab68de25d43d')]],
+    [/skirt/,               [U('photo-1594633312681-425c7b97ccd1'), U('photo-1490481651871-ab68de25d43d')]],
+    [/jeans|denim/,         [U('photo-1542272604-787c3835535d'), U('photo-1541099649105-f69ad21f3246'), U('photo-1445205170230-053b83016050')]],
+    [/shorts|trousers|pants|chinos|leggings/, [U('photo-1594633312681-425c7b97ccd1'), U('photo-1542272604-787c3835535d'), U('photo-1445205170230-053b83016050')]],
+    [/jacket|coat|blazer|parka|puffer|leather/, [U('photo-1551028719-00167b16eac5'), U('photo-1591047139829-d91aecb6caea'), U('photo-1445205170230-053b83016050')]],
+    [/knit|sweater|hoodie|cardigan|pullover|jumper/, [U('photo-1434389677669-e08b4cac3105'), U('photo-1523381210434-271e8be1f52b'), U('photo-1445205170230-053b83016050')]],
+    [/heels|pumps|sandals/, [U('photo-1543163521-1bf539c55dd2'), U('photo-1549298916-b41d501d3772')]],
+    [/sneakers|trainers|shoes|boots|loafers/, [U('photo-1549298916-b41d501d3772'), U('photo-1560343090-f0409e92791a'), U('photo-1600185365483-26d7a4cc7519')]],
+    [/hat|cap|beanie|bucket/, [U('photo-1588850561407-ed78c282e89b'), U('photo-1521369909029-2afed882baee')]],
+    [/backpack|rucksack/,   [U('photo-1553062407-98eeb64c6a62'), U('photo-1548036328-c9fa89d128fa')]],
+    [/bag|tote|handbag|purse|clutch/, [U('photo-1584917865442-de89df76afd3'), U('photo-1548036328-c9fa89d128fa'), U('photo-1553062407-98eeb64c6a62')]],
+    [/sunglasses|glasses|shades/, [U('photo-1572635196237-14b3f281503f'), U('photo-1511499767150-a48a237f0083')]],
+    [/watch/,               [U('photo-1523275335684-37898b6baf30'), U('photo-1524805444758-089113d48a6d')]],
+    [/shirt|tee|t-shirt|top|blouse|tank|polo/, [U('photo-1521572163474-6864f9cf17ab'), U('photo-1596755094514-f87e34085b2c'), U('photo-1576566588028-4147f3842f27'), U('photo-1523381210434-271e8be1f52b')]]
+  ];
+  var FALLBACK = [U('photo-1441986300917-64674bd600d8'), U('photo-1445205170230-053b83016050'), U('photo-1523381210434-271e8be1f52b')];
 
-  // We only want photos of a PERSON wearing the garment. Ranking:
-  //   1. title mentions a person/worn word AND the garment
-  //   2. title mentions a person/worn word
-  //   3. title mentions the garment (and isn't a fabric/shop/logo shot)
-  // Anything that looks like a texture, logo, storefront or flat product shot is dropped.
-  const PERSON = /\b(wearing|wears|worn|woman|women|man|men|girl|boy|model|person|people|lady|guy|outfit|fashion|street ?style|runway|look|dressed)\b/i;
-  const BAD = /\b(texture|fabric|pattern|swatch|logo|store|shop|shopfront|storefront|building|sign|map|label|tag|museum|mannequin|hanger|flat ?lay|diagram|drawing|drawn|illustration|illustrated|icon|cartoon|anime|sketch|painting|painted|artwork|art|portrait|selfie|headshot|head ?shot|mugshot|oil painting|fresco|mural|lithograph|vehicle|car|automobile|motorcycle|digital painting|clipart|clip ?art|vector|render|3d|doll|toy|figurine|comic|poster|engraving|print|plate|watercolou?r|sexy|tease|lingerie|nude|naked|bikini|underwear|amateur)\b/i;
-  async function search(q, garment, maxRank = 2) {
-    const settled = await Promise.allSettled([openverse(q), commons(q)]);
-    const lists = settled.map((s) => (s.status === "fulfilled" ? s.value : []));
-    const n = garment.split(" ")[0].replace(/s$/, "").toLowerCase();
-    const mixed = [];
-    for (let i = 0; i < 30; i++) lists.forEach((l) => l[i] && mixed.push(l[i]));
-    // Drop tiny thumbnails and wide panoramas (cars, landscapes, banners) — worn clothes are portrait shots.
-    const ok = mixed.filter((x) => !BAD.test(x.title) && x.w / (x.h || x.w || 1) < 1.7 && (!x.w || x.w >= 250));
-    const rank = (x) => { const t = x.title.toLowerCase(), p = PERSON.test(t), g = t.includes(n); return p && g ? 0 : p ? 1 : g ? 2 : 3; };
-    const score = (x) => { const ar = x.h && x.w ? x.h / x.w : 1; return rank(x) * 10 - (ar > 1 ? 2 : ar > 0.8 ? 1 : 0) - (x.w >= 600 ? 1 : 0); };
-    return ok.filter((x) => rank(x) < maxRank).sort((a, b) => score(a) - score(b));
+  function poolFor(q) {
+    var s = String(q || '').toLowerCase();
+    for (var i = 0; i < POOLS.length; i++) if (POOLS[i][0].test(s)) return POOLS[i][1];
+    return FALLBACK;
   }
 
-  // Actually test that a photo loads before showing it — dead/blocked links never reach a card.
-  function verify(x) {
-    return new Promise((res) => {
-      const im = new Image();
-      const done = (v) => res(v ? x : null);
-      const t = setTimeout(() => done(false), 8000);
-      im.onload = () => { clearTimeout(t); done(im.naturalWidth >= 200 && im.naturalHeight >= 200); };
-      im.onerror = () => { clearTimeout(t); done(false); };
-      im.src = x.src;
+  function hash(s) { var h = 0; s = String(s); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
+
+  function pack(urls, q, source) {
+    return urls.map(function (u) { return { src: u, hi: u, url: u, thumb: u, alt: q, title: q, source: source }; });
+  }
+
+  function poolResult(q) {
+    var p = poolFor(q).slice();
+    var r = hash(q) % p.length;
+    p = p.slice(r).concat(p.slice(0, r));
+    return pack(p, q, 'Product photo');
+  }
+
+  /* ---------- real retailer / web image search ---------- */
+
+  var RETAILER_CDNS = [
+    'nike.com', 'adidas.com', 'zara.com', 'hm.com', 'mango.com', 'uniqlo.com',
+    'ltwebstatic.com', 'shein.com', 'asos.com', 'media-amazon.com', 'images-amazon.com',
+    'ebayimg.com', 'target.com', 'walmart.com', 'nordstrom.com', 'macys.com',
+    'gap.com', 'oldnavy.com', 'levi.com', 'thenorthface.com', 'puma.com', 'reebok.com',
+    'converse.com', 'vans.com', 'fossil.com', 'michaelkors.com', 'coach.com',
+    'gucci.com', 'prada.com', 'ralphlauren.com', 'tommy.com', 'calvinklein.com',
+    'hollisterco.com', 'abercrombie.com', 'urbanoutfitters.com', 'freepeople.com'
+  ];
+  var BAD = /(avatar|profile|logo|icon|sprite|emoji|placeholder|watermark)/i;
+
+  function fetchText(url, ms) {
+    var ctl = new AbortController();
+    var t = setTimeout(function () { ctl.abort(); }, ms || 2200);
+    return fetch(url, { signal: ctl.signal, credentials: 'omit' })
+      .then(function (r) { return r.ok ? r.text() : Promise.reject(new Error('http ' + r.status)); })
+      .finally(function () { clearTimeout(t); });
+  }
+
+  function viaProxies(target) {
+    // corsproxy.io now requires an API key (401) — dropped. Try the
+    // no-key proxies in parallel so a dead one can't stall the chain.
+    var tries = [
+      'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(target),
+      'https://api.allorigins.win/raw?url=' + encodeURIComponent(target)
+    ];
+    return Promise.any(tries.map(function (u) { return fetchText(u, 2000); }));
+  }
+
+  function cleanUrl(u) {
+    return String(u || '')
+      .replace(/\\u0026/g, '&').replace(/&amp;/g, '&').replace(/\\"/g, '"')
+      .replace(/\\u003d/g, '=').replace(/\\u003f/g, '?');
+  }
+
+  function rankImages(urls, q, brand) {
+    var seen = {}, out = [];
+    var brandTok = String(brand || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    var qToks = String(q || '').toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length > 3; });
+    urls.forEach(function (raw) {
+      var u = cleanUrl(raw);
+      if (!/^https?:\/\//i.test(u) || seen[u] || BAD.test(u)) return;
+      if (!/\.(jpe?g|webp|png)(\?|#|$)/i.test(u) && !/images|static|media|cdn|photo/i.test(u)) return;
+      seen[u] = 1;
+      var lu = u.toLowerCase(), score = 0;
+      RETAILER_CDNS.forEach(function (d) { if (lu.indexOf(d) !== -1) score += 40; });
+      if (brandTok && lu.indexOf(brandTok) !== -1) score += 25;
+      qToks.forEach(function (w) { if (lu.indexOf(w) !== -1) score += 4; });
+      if (/\/product|\/catalog|\/image|\/media/.test(lu)) score += 6;
+      if (/blog|article|news|guide/.test(lu)) score -= 30;
+      out.push({ u: u, s: score });
+    });
+    out.sort(function (a, b) { return b.s - a.s; });
+    return out.map(function (x) { return x.u; });
+  }
+
+  function searchImages(query) {
+    var target = 'https://www.bing.com/images/search?q=' + encodeURIComponent(query) + '&count=40&form=HDRSC2&qft=+filterui:imagesize-large';
+    return viaProxies(target).then(function (html) {
+      var urls = [], m;
+      var re1 = /"murl"\s*:\s*"(https:[^"]+)"/g;
+      while ((m = re1.exec(html)) && urls.length < 80) urls.push(m[1]);
+      if (!urls.length) {
+        var re2 = /(?:src|data-src)="([^"]+\.(?:jpe?g|webp|png)[^"]*)"/gi;
+        while ((m = re2.exec(html)) && urls.length < 80) urls.push(m[1]);
+      }
+      return urls;
     });
   }
-  async function photos(q, brand) {
-    if (brand === "Amazon" || brand === "Google Shopping") brand = ""; // marketplaces: show the product itself
-    const key = (brand || "") + "|" + q;
-    const c = cacheGet(key);
-    if (c) return c;
-    const n = noun(q);
-    // Searches phrased so results show someone wearing the item.
-    const people = ["full body person wearing " + n, "full length woman wearing " + n, "full length man wearing " + n, n + " full body street style", q + " full body outfit"];
-    const queries = brand ? [brand + " " + n + " full body", brand + " " + q + " full length model"].concat(people) : people;
-    const seen = new Set(), cand = [];
-    const take = (list) => list.forEach((x) => { const k = x.src.split("?")[0]; if (cand.length < MAX * 2 && !seen.has(k)) { seen.add(k); cand.push(x); } });
-    for (const qq of queries) {
-      if (cand.length >= MAX * 2) break;
-      take(await search(qq, n));
-    }
-    if (cand.length < 3) { // strict person-wearing search found too little: fall back to garment photos (still no art/portraits/cars)
-      for (const qq of brand ? [brand + " " + n, n + " product photo"] : [n + " product photo"]) take(await search(qq, n, 3));
-    }
-    const out = (await Promise.all(cand.map(verify))).filter(Boolean).slice(0, MAX);
-    cacheSet(key, out);
-    return out;
+
+  function retailerPhotos(q, brand) {
+    var queries = [];
+    if (brand) queries.push(brand + ' ' + q + ' buy');
+    queries.push(q + ' product');
+    var chain = Promise.resolve([]);
+    queries.forEach(function (query) {
+      chain = chain.then(function (acc) {
+        if (acc.length >= 3) return acc;
+        return searchImages(query)
+          .then(function (urls) { return rankImages(urls, q, brand); })
+          .then(function (ranked) { return acc.concat(ranked); })
+          .catch(function () { return acc; });
+      });
+    });
+    return chain.then(function (all) {
+      var seen = {}, uniq = [];
+      all.forEach(function (u) { if (!seen[u]) { seen[u] = 1; uniq.push(u); } });
+      return uniq.slice(0, 6);
+    });
   }
 
-  /* ---------- slideshow wiring ---------- */
-  const pos = {};
-  function paint(ph) {
-    const list = ph._list || [], i = (pos[ph.dataset.key] || 0) % (list.length || 1);
-    const img = ph.querySelector("img"), meta = ph.querySelector(".g-meta");
-    ph.classList.toggle("multi", list.length > 1);
-    if (!list.length) { img.src = ph.dataset.sketch; meta.innerHTML = ph._loading ? "Finding photos…" : "No photos found"; return; }
-    const p = list[i];
-    if (img.getAttribute("src") !== p.src && img.animate) img.animate([{ opacity: 0, transform: "translateX(14px)" }, { opacity: 1, transform: "none" }], { duration: 350, easing: "ease-out" });
-    img.src = p.src;
-    if (list.length > 1) { const nx = list[(i + 1) % list.length]; if (nx.src !== p.src) { const pre = new Image(); pre.src = nx.src; } } // preload next so the 3s auto-swipe never flashes blank
-    img.alt = p.title;
-    meta.innerHTML = `<span>${i + 1}/${list.length}</span><a href="${p.link}" target="_blank" rel="noopener">${p.site} ↗</a>`;
+  /* ---------- public contract ---------- */
+
+  var activeRetail = 0, retailQueue = [];
+  function pumpRetail() { while (activeRetail < 4 && retailQueue.length) retailQueue.shift()(); }
+  function withRetailLimit(fn) {
+    return new Promise(function (resolve, reject) {
+      var run = function () { activeRetail++; fn().then(function (v) { activeRetail--; pumpRetail(); resolve(v); }, function (e) { activeRetail--; pumpRetail(); reject(e); }); };
+      if (activeRetail < 4) run(); else retailQueue.push(run);
+    });
   }
-  async function load(ph) {
-    const key = ph.dataset.key;
-    ph._loading = true; ph._list = []; paint(ph);
-    let list = [];
-    try { list = await photos(ph.dataset.q, ph.dataset.brand || ""); } catch (e) {}
-    if (ph.dataset.key !== key) return; // brand changed while loading
-    ph._loading = false; ph._list = list.slice(); paint(ph);
+  var cache = {};   // key -> Promise<results> (in-flight dedupe + memo)
+
+  function photos(q, brand) {
+    q = String(q || '').trim();
+    brand = String(brand || '').trim();
+    if (!q) return Promise.resolve(poolResult('clothing'));
+    var key = q.toLowerCase() + '|' + brand.toLowerCase();
+    if (cache[key]) return cache[key];
+    var p = Promise.race([
+      withRetailLimit(function () { return retailerPhotos(q, brand); }),
+      new Promise(function (res) { setTimeout(function () { res([]); }, 2400); }) // never hang a card
+    ]).then(function (urls) {
+      if (urls && urls.length) {
+        var store = pack(urls.map(function (u) { return 'https://wsrv.nl/?url=' + encodeURIComponent(u.replace(/^https?:\/\//, '')) + '&w=700&output=jpg'; }), q, brand ? ('Store product photo · ' + brand) : 'Store product photo');
+        return store.concat(poolResult(q).slice(0, 2)); // retailer pics first, curated behind them
+      }
+      return poolResult(q);
+    }).catch(function () { return poolResult(q); });
+    cache[key] = p;
+    return p;
+  }
+
+  function setBrand(phEl, brand) {
+    try {
+      if (!phEl) return;
+      brand = String(brand || '').trim();
+      phEl.dataset.brand = brand;
+      phEl._fitmeBrand = brand;
+      var badge = phEl.querySelector('.brand-badge');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'brand-badge';
+        badge.style.cssText = 'position:absolute;left:10px;top:10px;z-index:3;background:rgba(20,16,12,.72);color:#fff;font-size:11px;font-weight:700;letter-spacing:.06em;padding:4px 9px;border-radius:999px;text-transform:uppercase;pointer-events:none';
+        if (getComputedStyle(phEl).position === 'static') phEl.style.position = 'relative';
+        phEl.appendChild(badge);
+      }
+      badge.textContent = brand;
+      badge.style.display = brand ? '' : 'none';
+      var img = phEl.querySelector('img');
+      var query = (img && (img.dataset.q || img.alt)) || phEl.dataset.q || '';
+      if (img && query && brand) {
+        photos(query, brand).then(function (list) {
+          if (list && list[0] && list[0].src && img.getAttribute('src') !== list[0].src) {
+            img.setAttribute('src', list[0].src);
+            if (list[0].hi && list[0].hi !== list[0].src) img.dataset.hi = list[0].hi;
+          }
+        }).catch(function () {});
+      }
+    } catch (e) { /* brand badge is cosmetic — never break the card */ }
+  }
+
+  /* ---------- auto-fill card photos ----------
+   * Cards render with an SVG sketch first; swap in a real photo that
+   * actually loads (test each candidate, fall through on error). */
+  function tryLoad(urls, img, sketch) {
+    if (!urls.length) { if (sketch && img.getAttribute('src') !== sketch) img.setAttribute('src', sketch); return; }
+    var u = urls[0], t = new Image();
+    t.referrerPolicy = 'no-referrer';
+    t.onload = function () { img.setAttribute('src', u); img.dataset.hi = u; };
+    t.onerror = function () { tryLoad(urls.slice(1), img, sketch); };
+    t.src = u;
   }
   function hydrate(ph) {
-    if (ph._seen) return;
-    ph._seen = true;
-    const img = ph.querySelector("img");
-    img.onerror = () => { // dead link: drop it and show the next one
-      if (!ph._list || !ph._list.length) return;
-      ph._list.splice((pos[ph.dataset.key] || 0) % ph._list.length, 1);
-      paint(ph);
-    };
-    io.observe(ph);
+    if (!ph || ph._hyd) return;
+    var img = ph.querySelector('img');
+    if (!img) return;
+    ph._hyd = 1;
+    var q = ph.dataset.q || img.alt || '';
+    var brand = ph.dataset.brand || ph._fitmeBrand || '';
+    var sketch = ph.dataset.sketch || '';
+    photos(q, brand).then(function (list) {
+      var urls = (list || []).map(function (x) { return x.src; }).filter(Boolean);
+      tryLoad(urls.concat(poolResult(q).map(function (x) { return x.src; })), img, sketch);
+    }).catch(function () { tryLoad(poolResult(q).map(function (x) { return x.src; }), img, sketch); });
   }
-  const io = new IntersectionObserver((es) => es.forEach((e) => {
-    if (e.isIntersecting) { io.unobserve(e.target); load(e.target); }
-  }), { rootMargin: "300px" });
-  new MutationObserver(() => document.querySelectorAll(".ph[data-g]").forEach(hydrate)).observe(document.body, { childList: true, subtree: true });
-
-  function step(ph, d) {
-    const n = (ph._list || []).length;
-    if (n < 2) return;
-    pos[ph.dataset.key] = ((pos[ph.dataset.key] || 0) + d + n) % n;
-    paint(ph);
+  function scanHydrate(root) {
+    var scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('.ph[data-g]').forEach(hydrate);
   }
-  document.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-slide]");
-    if (!b) return;
-    e.preventDefault();
-    const ph = b.closest(".ph");
-    step(ph, +b.dataset.slide);
-    ph._held = Date.now(); // pause auto-swipe briefly after a manual change
-  });
-
-  // Finger swipe on phones.
-  document.addEventListener("touchstart", (e) => {
-    const ph = e.target.closest(".ph[data-g]");
-    if (ph) { ph._tx = e.touches[0].clientX; ph._held = Date.now(); }
-  }, { passive: true });
-  document.addEventListener("touchend", (e) => {
-    const ph = e.target.closest(".ph[data-g]");
-    if (!ph || ph._tx == null) return;
-    const dx = e.changedTouches[0].clientX - ph._tx;
-    ph._tx = null;
-    if (Math.abs(dx) > 35) step(ph, dx < 0 ? 1 : -1);
-  }, { passive: true });
-
-  // Auto-swipe every 3 seconds for cards that are on screen.
-  const onScreen = new Set();
-  const vis = new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? onScreen.add(e.target) : onScreen.delete(e.target))));
-  new MutationObserver(() => document.querySelectorAll(".ph[data-g]").forEach((ph) => { if (!ph._vis) { ph._vis = 1; vis.observe(ph); } })).observe(document.body, { childList: true, subtree: true });
-  setInterval(() => {
-    if (document.hidden) return;
-    onScreen.forEach((ph) => {
-      if (!ph.isConnected) return onScreen.delete(ph);
-      if (ph._held && Date.now() - ph._held < 6000) return;
-      if (ph.matches(":hover")) return;
-      step(ph, 1);
-    });
-  }, 3000);
-
-  // Called by app.js when a card's brand filter changes.
-  function setBrand(ph, brand) {
-    ph.dataset.brand = brand;
-    ph.dataset.key = brand + "|" + ph.dataset.q;
-    load(ph);
+  function startHydrate() {
+    scanHydrate(document);
+    if (document.body) new MutationObserver(function (muts) {
+      muts.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType === 1) scanHydrate(n); }); });
+    }).observe(document.body, { childList: true, subtree: true });
   }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startHydrate); else startHydrate();
 
-  g.FitMeGallery = { setBrand, photos };
-})(window);
+  window.FitMeGallery = { photos: photos, setBrand: setBrand, hydrate: hydrate };
+
+  /* Back-compat aliases (older callers). */
+  window.GALLERY = {
+    photos: photos,
+    setBrand: setBrand,
+    photosFor: function (item) { return poolResult((item && (item.q || item.name)) || 'clothing').map(function (x) { return x.src; }); },
+    photoFor: function (item) { var r = poolResult((item && (item.q || item.name)) || 'clothing'); return r[0] && r[0].src; },
+    search: function (name) { return photos(name, ''); }
+  };
+})();

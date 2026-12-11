@@ -9,7 +9,10 @@
 <meta name="apple-mobile-web-app-title" content="FitMe">
 <link rel="manifest" href="manifest.json">
 <title>FitMe – Find your size. See it on you. Shop it.</title>
-<link rel="stylesheet" href="style.css?v=6">
+<script>/* Silence non-fatal library INFO spam: MediaPipe's WASM prints via console.error */
+(function(){var e=console.error;console.error=function(){var m=[].map.call(arguments,function(a){return String(a&&a.message||a);}).join(" ");if(/XNNPACK delegate|Created TensorFlow Lite|\[snapDOM\]/.test(m))return;return e.apply(console,arguments);};})();
+</script>
+<link rel="stylesheet" href="style.css?v=7">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600&family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -25,6 +28,7 @@
     <button data-tab="basket">Basket <i id="basketCount">0</i></button>
     <button data-tab="profile">Profile</button>
     <button data-tab="games">👑 Games</button>
+    <button id="soundToggle" title="Toggle sound effects" aria-label="Mute sounds">🔊</button>
   </nav>
 </header>
 
@@ -269,7 +273,26 @@
 <script src="catalog.js"></script>
 <script src="pose.js"></script>
 <script src="gallery.js"></script>
+<script src="sounds.js"></script>
 <script src="app.js"></script>
 <script src="games.js"></script>
+<!-- 3D try-on: clothes-only cutout -> 4096-face smooth garment (drag to spin) -->
+<div id="try3dHost" hidden>
+  <div id="try3dView"></div>
+  <div class="try3d-bar">
+    <span id="try3dStatus" role="status">Cutting out only the clothes…</span>
+    <span id="try3dFaces" class="try3d-faces">4,096 faces · smooth</span>
+    <label class="try3d-up" title="Upload a photo — only the clothes in it become the 3D garment">📷 Clothes photo<input id="try3dFile" type="file" accept="image/*" hidden></label>
+    <label class="try3d-up" title="What is it? Pick this first, then upload its photo">Garment
+      <select id="try3dKind" style="background:#241f18;color:#f5ead6;border:1px solid #6b5d43;border-radius:8px;padding:4px 6px;max-width:150px">
+        <option value="top">Top</option><option value="jacket">Jacket / hoodie</option><option value="pants">Pants / jeans</option><option value="shorts">Shorts</option><option value="skirt">Skirt</option><option value="dress">Dress</option><option value="shoes">Shoes</option><option value="hat">Hat</option>
+      </select>
+    </label>
+    <label class="try3d-up" title="Upload a generated 3D clothing model (.glb from Meshy, Tripo, TRELLIS…) — it is fitted onto your body">🧊 Generated 3D model<input id="try3dModel" type="file" accept=".glb,.gltf,model/gltf-binary" hidden></label>
+    <button id="try3dBack" type="button">2D view</button>
+  </div>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script src="tryon3d.js"></script>
 </body>
 </html>
