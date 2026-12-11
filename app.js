@@ -624,7 +624,8 @@ function schedule3D() {
   }, 50);
 }
 function update() {
-  $("poseNote").textContent = photoImg ? (photoPose ? (photoPose.detected ? "Body detected: your 3D model is built from your photo and the clothes are fitted onto it." : "Couldn't detect your pose; using a centred 3D body template.") : "Building your 3D body from your photo…") : (hasBody() ? "3D body built from your measurements." : "Add your photo or measurements in Measure and your 3D body will be built from them.");
+  const poseNoteEl = $("poseNote");
+  if (poseNoteEl) poseNoteEl.textContent = photoImg ? (photoPose ? (photoPose.detected ? "Body detected: your 3D model is built from your photo and the clothes are fitted onto it." : "Couldn't detect your pose; using a centred 3D body template.") : "Building your 3D body from your photo…") : (hasBody() ? "3D body built from your measurements." : "Add your photo or measurements in Measure and your 3D body will be built from them.");
   if (current && current.type !== "shoes") renderReport();
   draw2D(); schedule3D(); return;
 }
@@ -642,7 +643,8 @@ function draw2D() {
   else drawModel(P, W, H);
   if (!current) { ctx.fillStyle = "#7a736b"; ctx.font = "15px system-ui"; ctx.textAlign = "center"; ctx.fillText("Tap “Try on” on any item", W / 2, H - 20); }
   if (current && current.type !== "shoes") { drawGarment(P, W, H); renderReport(); }
-  $("poseNote").textContent = photoImg ? (photoPose ? (photoPose.detected ? "Body detected: garment is fitted to your shoulders and hips." : "Couldn't detect your pose; using a centred template. Drag to adjust.") : "Detecting your body…") : (hasBody() ? "Model built from your measurements." : "Default body. Add measurements in Measure to see it on your shape.");
+  const poseNoteEl2 = $("poseNote");
+  if (poseNoteEl2) poseNoteEl2.textContent = photoImg ? (photoPose ? (photoPose.detected ? "Body detected: garment is fitted to your shoulders and hips." : "Couldn't detect your pose; using a centred template. Drag to adjust.") : "Detecting your body…") : (hasBody() ? "Model built from your measurements." : "Default body. Add measurements in Measure to see it on your shape.");
 }
 function renderReport() {
   const reportEl = $("fitReport"), sizeEl = $("sizeSel");
